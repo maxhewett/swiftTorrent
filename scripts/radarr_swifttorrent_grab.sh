@@ -27,14 +27,4 @@ post_grab() {
     "${base_url}/api/arr/grab"
 }
 
-if [ -n "${SWIFTTORRENT_WEBUI_BASE_URL:-}" ]; then
-  post_grab "$SWIFTTORRENT_WEBUI_BASE_URL"
-  exit $?
-fi
-
-# swiftTorrent's WebUI port is configurable. Try its default and the 8180 port
-# commonly used by Transmission-compatible download clients.
-for port in 8080 8180; do
-  if post_grab "http://127.0.0.1:${port}"; then exit 0; fi
-done
-exit 1
+post_grab "${SWIFTTORRENT_WEBUI_BASE_URL:-http://127.0.0.1:18180}"

@@ -1,22 +1,31 @@
-# Radarr and Sonarr integration
+# Sonarr and Radarr with swiftTorrent Next
 
-swiftTorrent's Transmission-compatible download client connection receives torrent details, but not the media IDs Radarr and Sonarr know. The included custom scripts send those IDs to swiftTorrent when a release is grabbed. This is what allows swiftTorrent to match a torrent to the intended movie, series, season, and episodes reliably.
+## Connect the download client
 
-## Install the custom scripts
+Launch Next and open **Settings → Sonarr & Radarr**. In Sonarr or Radarr, go to **Settings → Download Clients → + → Transmission**. Use these values for apps running on the same Mac.
 
-1. Locate `radarr_swifttorrent_grab.sh` and `sonarr_swifttorrent_grab.sh` from the swiftTorrent distribution. In a source checkout they are in `scripts/`; packaged builds include them in the app's `Contents/Resources/ArrScripts/` folder.
-2. Copy the relevant script to a location executable by the Radarr or Sonarr service account. If those services run in Docker or on another machine, copy the script into the container/host and make sure its path is visible there. The script must be executable (`chmod +x <script-path>`).
-3. In Radarr, open **Settings → Connect → + → Custom Script**. Set the script path and enable **On Grab**. Repeat in Sonarr with its corresponding script.
-4. Use **Test** in the custom script settings. The test event does not include a torrent hash or media IDs; the included scripts recognize it and report that they are installed.
+| Setting | Value |
+| --- | --- |
+| Host | `127.0.0.1` |
+| Port | `19091` |
+| SSL | Off for local loopback |
+| URL base | Keep the Transmission default of `/transmission/` |
+| Username | `swiftTorrent` |
+| Password | Use **Copy RPC Password** in Next |
+| Category | `tv` for Sonarr and `movies` for Radarr |
 
-The scripts try `http://127.0.0.1:8080` and `http://127.0.0.1:8180` by default. If swiftTorrent uses another Web UI port, or Arr runs in a container/on another machine, set `SWIFTTORRENT_WEBUI_BASE_URL` in that custom script's environment to a URL Arr can reach, for example `http://host.docker.internal:8180` for Docker Desktop or `http://<swiftTorrent-host>:<web-ui-port>` for a remote host.
+Use **Test** before saving. The RPC endpoint is `/transmission/rpc`. **Open Web UI** in Next opens the bundled [Transmission web client](http://127.0.0.1:19091/transmission/web/) with the same credentials. Keep Next running while the services need access.
 
-If the Radarr/Sonarr instance can reach swiftTorrent directly but cannot execute a local script, configure a **Webhook** connection with the **On Grab** event and URL `http://<swiftTorrent-host>:<web-ui-port>/api/arr/grab`. The callback accepts the webhook's nested movie or series data.
+The RPC listener and the separate metadata listener bind to IPv4 loopback. A container or another host has its own loopback address. In that setup, arrange a private tunnel to the Mac and configure remote path mappings if the service sees a different filesystem path. Keep the metadata listener private because it accepts local callbacks without a password.
 
-## Confirm callbacks
+## Optional On Grab metadata
 
-After the next grab, swiftTorrent should log an `[ARR] Grab hint received` entry followed by the torrent hash match and metadata selection. If there is no callback, inspect the custom script's event log in Arr and confirm the script path, execution permission, and Web UI URL. If the callback arrives but cannot associate the torrent, compare the supplied download ID with the torrent hash shown in swiftTorrent's `/api/arr/diagnostics` endpoint. Lookup and matching errors are also recorded in swiftTorrent's runtime log.
+The download client works without scripts. A grab callback adds title, year, IDs and episode details keyed by torrent hash. Next accepts a callback before or after a torrent appears.
 
-The script's stderr output includes the callback URL and supplied IDs to help diagnose a failed request. Do not expose the Arr API key here: the callback scripts do not need it because the endpoint is local to swiftTorrent.
+1. Choose **Show Scripts** in Next. Select the matching `sonarr_swifttorrent_grab.sh` or `radarr_swifttorrent_grab.sh`. Copy it to a stable executable location accessible to the service account if needed.
+2. In the service, choose **Settings → Connect → + → Custom Script**. Enable **On Grab** and choose the script. The scripts require a POSIX shell and curl.
+3. **Test** checks that the script runs. A real grab is required to confirm the metadata match. Select the transfer in Next and check its source, title and IDs.
 
-The bundled Radarr and Sonarr marks in the queue are the respective projects' logos and are used only to indicate the source of a transfer.
+The scripts POST to `http://127.0.0.1:18180/api/arr/grab`. For a private tunnel set `SWIFTTORRENT_WEBUI_BASE_URL` to the forwarded callback origin, including the port and excluding the path. The scripts do not need an API key. Alternatively use an **On Grab** webhook posting JSON to the same URL. The receiver needs a hexadecimal download ID and a movie or series title.
+
+If a transfer appears without metadata, check the script event log, the callback port and whether the download ID matches the hash in the inspector. If the service handles completed imports, leave automatic copying off and keep the original download path until import finishes.

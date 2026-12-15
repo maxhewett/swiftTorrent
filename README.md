@@ -1,64 +1,41 @@
-<img width="150" height="150" alt="image" src="https://github.com/user-attachments/assets/989f5031-4e96-4ecf-86fd-ab755086507d" />
+# swiftTorrent Next
 
+A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and later. The SwiftUI app manages a private Transmission 4.1.5 process. The engine, libraries, web client and Sonarr and Radarr scripts ship inside one app. No separate service or package manager is required at runtime.
 
+## Try the beta
 
-# swiftTorrent
+1. Unzip `swiftTorrent-Next.zip` and open `swiftTorrent Next.app`. This local build is ad hoc signed. It has no notarization or automatic updates.
+2. Open **Settings** to choose the download folder, concurrent downloads and seed ratio. The default is `~/Downloads/swiftTorrent Next`.
+3. Use **Add** to open a magnet or a torrent file. Filter by category, search by title or release name, and sort by activity, name, progress, size or date. Select a transfer to change its priority, category or wanted files. Removing a transfer from the Mac app keeps the files.
+4. Follow the [Sonarr and Radarr setup guide](docs/arr-integration.md) for the native Transmission connection and optional On Grab metadata.
 
-[![Status](https://img.shields.io/badge/status-active-success)](https://github.com/maxhewett/swiftTorrent)
-[![Platform](https://img.shields.io/badge/platform-macOS-blue)](https://www.apple.com/macos/)
-[![Apple%20Silicon](https://img.shields.io/badge/arch-Apple%20Silicon-black)](https://developer.apple.com/documentation/apple-silicon)
-[![Swift](https://img.shields.io/badge/swift-5.0-orange)](https://www.swift.org/)
-[![License: GPL%20v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](/Users/max/Developer/swiftTorrent/LICENSE)
+The beta keeps its own engine state, password and metadata in `~/Library/Application Support/swiftTorrent Next`. It does not import the 0.35 queue, settings or partially downloaded data. Keep the two clients in separate download directories. Avoid having both clients manage the same release. Quitting Next shuts down its private engine.
 
-swiftTorrent is a macOS torrent app focused on movie and TV workflows, with a Swift-native UI and metadata-aware torrent presentation.
+## Organize media
 
-## Features
+If Sonarr or Radarr imports your downloads, keep automatic copying disabled. Otherwise choose movie and TV library roots in Settings. **Copy Media** copies completed, wanted media and sidecar files into folders such as `Film (2025)` or `Series/Season 02`. It preserves the original for seeding and reports a conflict if an existing file differs. Automatic copying requires an On Grab match and remembers successful imports across launches.
 
-- SwiftUI-first macOS interface with a media-centric UX.
-- Sonarr and Radarr-friendly workflows.
-- Category-based post-download file handling (move/copy behavior).
-- Torrent name cleanup and normalization for better readability.
-- Poster/title enrichment via Trakt/tvdb-style metadata sources.
+**Move Torrent** asks Transmission to relocate the entire payload after confirmation. It requires a new destination and changes the path seen by other clients. Use Copy Media to add an episode to an existing season folder.
 
-## Radarr and Sonarr setup
+## Design and resource use
 
-To pass authoritative movie, series, and episode IDs to swiftTorrent, configure the included **On Grab** custom scripts in Radarr and Sonarr. See [docs/arr-integration.md](docs/arr-integration.md) for setup steps and troubleshooting.
+The new Swift package owns presentation, media organization and metadata. [Transmission](https://github.com/transmission/transmission/releases/tag/4.1.5) handles peer traffic, piece verification, queueing, resume data and its [RPC interface](https://github.com/transmission/transmission/blob/main/docs/rpc-spec.md). This keeps the protocol implementation replaceable and gives Sonarr and Radarr a native endpoint.
 
-## Screenshots
+Stack samples from 0.35 repeatedly showed store decoding and normalization inside priority lookups and sorting. This build loads metadata once, sorts in memory and only requests file lists for an expanded inspector. The app refreshes after actions and coalesces concurrent refreshes. The normal interval is 2 seconds during traffic or verification, 6 seconds at rest and 12 seconds when hidden. Unchanged snapshots leave the displayed rows alone.
 
-<img width="50%" height="auto" alt="swiftTorrent 2026-06-02 21 53 29" src="https://github.com/user-attachments/assets/6c56add9-9d4a-4c13-bb1e-7b352e5290e0" /><img width="50%" height="auto" alt="swiftTorrent 2026-06-02 21 53 39" src="https://github.com/user-attachments/assets/40b10a92-1a78-4da2-85c7-172dd979d7ad" />
-<img width="50%" height="auto" alt="swiftTorrent 2026-06-02 21 54 07" src="https://github.com/user-attachments/assets/c84e2053-ce9b-4677-b372-dd2ce51971d4" /><img width="50%" height="auto" alt="swiftTorrent 2026-06-02 21 53 48" src="https://github.com/user-attachments/assets/e62f9d07-1d53-4709-aa68-dc502506d7cb" />
+This beta omits the old poster lookup, custom web interface and Sparkle updater. The 0.35 project, native bridge and frameworks are retained for comparison. The new build uses the existing icon and grab scripts. Open `Package.swift` for the new code. The Xcode project still builds [0.35](https://github.com/maxhewett/swiftTorrent/tree/a1f138f5).
 
+## Build and verify
 
+Use an Apple Silicon Mac with full Xcode installed. The first build needs network access for four SHA-256-pinned Homebrew bottles. The preparation script relocates the libraries into the app and caches downloads under `.build`.
 
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/build.sh
+xcrun swift test
+python3 scripts/profile.py 100
+```
 
-## Tech Stack
+The build writes an app and ZIP under `release-artifacts/`. Set `SIGN_IDENTITY` to a Developer ID Application identity to sign with the hardened runtime. Notarization is a separate step. License notices are in `Contents/Resources/Licenses`.
 
-- Primary language: **Swift**
-- UI: **SwiftUI**
-- Core engine bridge: **Objective-C++** (`TorrentCore`)
-- Torrent backend: **libtorrent-rasterbar** (bundled dynamic libraries)
-- Additional bundled native dependencies: **Boost**, **OpenSSL**
-
-## Platform Support
-
-- macOS (Apple Silicon)
-
-> The project is currently built for Apple Silicon only.
-
-## Repository Layout
-
-- [`swiftTorrent/`](/Users/max/Developer/swiftTorrent/swiftTorrent) - SwiftUI app source code.
-- [`TorrentCore/`](/Users/max/Developer/swiftTorrent/TorrentCore) - Native bridge framework for torrent engine integration.
-- [`Frameworks/`](/Users/max/Developer/swiftTorrent/Frameworks) - Bundled third-party native libraries and headers.
-
-## Sparkle Channels
-
-- Stable appcast: `https://maxhewett.github.io/swiftTorrent/appcast.xml`
-- Beta appcast: `https://maxhewett.github.io/swiftTorrent/beta/appcast.xml`
-- In-app opt-in: `Settings > General > Updates > Update Channel`
-- Publish beta release/appcast: `scripts/publish_sparkle_release.sh <version> <app-or-zip> [notes] --channel beta`
-
-## License
-
-Licensed under the [GNU GPL v3.0](/Users/max/Developer/swiftTorrent/LICENSE).
+The tests use a local daemon with generated fixtures, including restart and paused state. Close Next before profiling so ports 19091 and 18180 are free. The profiler starts the packaged app with a temporary library, checks both grab scripts, the web UI and legacy RPC, then verifies a 64 MiB private download from a loopback web seed alongside 100 paused magnets. It reports process CPU time as a percentage of one core and sums resident memory, which can count shared pages twice. It does not simulate a busy public swarm or a live *arr import.

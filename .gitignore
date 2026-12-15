@@ -5,3 +5,5 @@ release-artifacts/
 .shiphook
 swiftTorrent.xcodeproj/xcuserdata
 .DerivedData
+.build/
+.swiftpm/
