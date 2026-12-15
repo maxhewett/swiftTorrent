@@ -6,7 +6,7 @@ A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and late
 
 1. Unzip `swiftTorrent-Next.zip` and open `swiftTorrent Next.app`. This local build is ad hoc signed. It has no notarization or automatic updates.
 2. Open **Settings** to choose the download folder, concurrent downloads and seed ratio. The default is `~/Downloads/swiftTorrent Next`.
-3. Use **Add** to open a magnet or a torrent file. Filter by category, search by title or release name, and sort by activity, name, progress, size or date. Select a transfer to change its priority, category or wanted files. Removing a transfer from the Mac app keeps the files.
+3. Use **Add Torrent** (⌘N) for magnets and files, or drop a torrent file onto the queue to start it immediately. Filter by activity or category, search with ⌘F, and sort by activity, name, progress, combined speed, size or date. Select a transfer to inspect its progress, priority, category or wanted files. Toggle the inspector with ⌘I. Removing a transfer from the Mac app keeps the files.
 4. Follow the [Sonarr and Radarr setup guide](docs/arr-integration.md) for the native Transmission connection and optional On Grab metadata.
 
 The beta keeps its own engine state, password and metadata in `~/Library/Application Support/swiftTorrent Next`. It does not import the 0.35 queue, settings or partially downloaded data. Keep the two clients in separate download directories. Avoid having both clients manage the same release. Quitting Next shuts down its private engine.
@@ -23,7 +23,7 @@ The new Swift package owns presentation, media organization and metadata. [Trans
 
 Stack samples from 0.35 repeatedly showed store decoding and normalization inside priority lookups and sorting. This build loads metadata once, sorts in memory and only requests file lists for an expanded inspector. The app refreshes after actions and coalesces concurrent refreshes. The normal interval is 2 seconds during traffic or verification, 6 seconds at rest and 12 seconds when hidden. Unchanged snapshots leave the displayed rows alone.
 
-This beta omits the old poster lookup, custom web interface and Sparkle updater. The 0.35 project, native bridge and frameworks are retained for comparison. The new build uses the existing icon and grab scripts. Open `Package.swift` for the new code. The Xcode project still builds [0.35](https://github.com/maxhewett/swiftTorrent/tree/a1f138f5).
+Cover illustrations are drawn locally from the title. The bandwidth graph uses the last 30 queue samples and adds no timer. This beta omits the old poster lookup, custom web interface and Sparkle updater. The 0.35 project, native bridge and frameworks are retained for comparison. The new build uses the existing icon and grab scripts. Open `Package.swift` for the new code. The Xcode project still builds [0.35](https://github.com/maxhewett/swiftTorrent/tree/a1f138f5).
 
 ## Build and verify
 
@@ -38,4 +38,4 @@ python3 scripts/profile.py 100
 
 The build writes an app and ZIP under `release-artifacts/`. Set `SIGN_IDENTITY` to a Developer ID Application identity to sign with the hardened runtime. Notarization is a separate step. License notices are in `Contents/Resources/Licenses`.
 
-The tests use a local daemon with generated fixtures, including restart and paused state. Close Next before profiling so ports 19091 and 18180 are free. The profiler starts the packaged app with a temporary library, checks both grab scripts, the web UI and legacy RPC, then verifies a 64 MiB private download from a loopback web seed alongside 100 paused magnets. It reports process CPU time as a percentage of one core and sums resident memory, which can count shared pages twice. It does not simulate a busy public swarm or a live *arr import.
+The tests use a local daemon with generated fixtures, including restart and paused state. Profiling uses separate loopback ports 29091 and 28180. Set the same ARTIFACT_DIR environment variable for the build and profiler to use a different output folder. The profiler starts the packaged app with a temporary library, checks both grab scripts, the web UI and legacy RPC, then verifies a 64 MiB private download from a loopback web seed alongside 100 paused magnets. It reports process CPU time as a percentage of one core and sums resident memory, which can count shared pages twice. It does not simulate a busy public swarm or a live *arr import.

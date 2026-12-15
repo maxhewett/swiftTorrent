@@ -6,6 +6,7 @@ public struct Transfer: Decodable, Identifiable, Equatable, Sendable {
     public let labels: [String]
     public let status, peersConnected, queuePosition, bandwidthPriority, error: Int
     public let rateDownload, rateUpload, sizeWhenDone, addedDate: Int64
+    public let eta, leftUntilDone: Int64?
     public let percentDone, metadataPercentComplete, uploadRatio: Double
     public var complete: Bool { metadataPercentComplete == 1 && percentDone == 1 && sizeWhenDone > 0 }
     public var state: String {
@@ -22,7 +23,7 @@ public struct Transfer: Decodable, Identifiable, Equatable, Sendable {
     static let fields = [
         "hash_string", "name", "download_dir", "error_string", "labels", "status", "peers_connected",
         "queue_position", "bandwidth_priority", "error", "rate_download", "rate_upload", "size_when_done",
-        "added_date", "percent_done", "metadata_percent_complete", "upload_ratio"
+        "added_date", "percent_done", "metadata_percent_complete", "upload_ratio", "eta", "left_until_done"
     ]
 }
 

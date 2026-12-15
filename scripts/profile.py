@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-APP = Path(__file__).resolve().parents[1] / "release-artifacts/swiftTorrent Next.app/Contents"
+APP = Path(__file__).resolve().parents[1] / os.environ.get("ARTIFACT_DIR", "release-artifacts") / "swiftTorrent Next.app/Contents"
 PIECE = bytes(range(256)) * 1024
 COUNT = 256
 SIZE = len(PIECE) * COUNT
@@ -65,7 +65,7 @@ def profile(app, root, seed):
     headers = {"Content-Type": "application/json"}
     def rpc(method, **params):
         for _ in range(2):
-            conn = http.client.HTTPConnection("127.0.0.1", 19091, timeout=4)
+            conn = http.client.HTTPConnection("127.0.0.1", 29091, timeout=4)
             conn.request("POST", "/transmission/rpc", json.dumps(dict(jsonrpc="2.0", id=1, method=method,
                                                                       params=params)), headers)
             response = conn.getresponse()
@@ -96,12 +96,12 @@ def profile(app, root, seed):
     child = int(subprocess.check_output(["pgrep", "-P", str(app.pid), "-x", "transmission-daemon"]))
     pids = [app.pid, child]
     # Emulate *arr's legacy Transmission handshake as an independent client.
-    legacy = http.client.HTTPConnection("127.0.0.1", 19091, timeout=4)
+    legacy = http.client.HTTPConnection("127.0.0.1", 29091, timeout=4)
     legacy.request("POST", "/transmission/rpc", json.dumps({"method": "session-get"}), headers)
     reply = legacy.getresponse()
     assert reply.status == 200 and json.loads(reply.read())["result"] == "success"
     legacy.close()
-    web = http.client.HTTPConnection("127.0.0.1", 19091, timeout=4)
+    web = http.client.HTTPConnection("127.0.0.1", 29091, timeout=4)
     web.request("GET", "/transmission/web/", headers=headers)
     page = web.getresponse()
     assert page.status == 200 and b"<html" in page.read().lower()
@@ -123,11 +123,11 @@ def profile(app, root, seed):
     subprocess.run([str(APP / "Resources/ArrScripts/sonarr_swifttorrent_grab.sh")], check=True,
                    env=dict(os.environ, sonarr_download_id=hashlib.sha1(info).hexdigest(), sonarr_series_title="Offline Sample",
                             sonarr_release_seasonnumber="2", sonarr_release_episodenumbers="1",
-                            SWIFTTORRENT_WEBUI_BASE_URL="http://127.0.0.1:18180"))
+                            SWIFTTORRENT_WEBUI_BASE_URL="http://127.0.0.1:28180"))
     film = hashlib.sha1(b"radarr-fixture").hexdigest()
     subprocess.run([str(APP / "Resources/ArrScripts/radarr_swifttorrent_grab.sh")], check=True,
                    env=dict(os.environ, radarr_download_id=film, radarr_movie_title="Movie Sample",
-                            radarr_movie_year="2025", SWIFTTORRENT_WEBUI_BASE_URL="http://127.0.0.1:18180"))
+                            radarr_movie_year="2025", SWIFTTORRENT_WEBUI_BASE_URL="http://127.0.0.1:28180"))
     time.sleep(3)
     grabs = json.loads((root / "library.json").read_text())["grabs"]
     assert grabs[film]["year"] == 2025
@@ -155,10 +155,10 @@ def profile(app, root, seed):
 
 
 if __name__ == "__main__":
-    for port in [18180, 19091]:
+    for port in [28180, 29091]:
         with socket.socket() as check:
             if check.connect_ex(("127.0.0.1", port)) == 0:
-                raise RuntimeError("Close swiftTorrent Next before profiling.")
+                raise RuntimeError("The isolated profiling ports are busy.")
     with tempfile.TemporaryDirectory() as folder, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Seed) as seed:
         threading.Thread(target=seed.serve_forever, daemon=True).start()
         app = subprocess.Popen([str(APP / "MacOS/swiftTorrent"), "--isolated"],

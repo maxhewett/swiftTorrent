@@ -7,13 +7,15 @@ import TorrentKit
     var body: some Scene {
         Window("swiftTorrent", id: "main") {
             QueueView(model: model)
-                .frame(minWidth: 900, minHeight: 520)
+                .frame(minWidth: 900, minHeight: 540)
+                .ignoresSafeArea(.container, edges: .top)
                 .onOpenURL { model.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     if model.online { model.wake() }
                 }
         }
-        .defaultSize(width: 1140, height: 700)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1160, height: 740)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add Torrent…") { model.showingAdd = true }.keyboardShortcut("n")
@@ -25,154 +27,180 @@ import TorrentKit
 
 struct QueueView: View {
     @Bindable var model: ClientModel
-    @State private var category: LibraryKind?
+    @State private var filter = QueueFilter.all
     @State private var search = ""
-    @State private var confirmRemove = false
+    @State private var removal: Item?
+    @State private var inspect = true
+    @State private var dropping = false
+    @FocusState private var searching: Bool
     @AppStorage("queueOrder") private var order = Item.Order.activity
 
     private var rows: [Item] {
         Item.sorted(model.items.filter { item in
-            (category == nil || item.kind == category) &&
+            filter.matches(item) &&
                 (search.isEmpty || item.title.localizedCaseInsensitiveContains(search) ||
-                 item.transfer.name.localizedCaseInsensitiveContains(search))
+                 item.transfer.name.localizedCaseInsensitiveContains(search) ||
+                 item.detail.localizedCaseInsensitiveContains(search))
         }, by: order)
     }
 
     var body: some View {
-        NavigationSplitView {
-            List {
-                Section("Library") {
-                    filter(nil, "All Transfers", "square.stack.3d.up")
-                    filter(.movie, "Movies", "film")
-                    filter(.tv, "TV Shows", "tv")
-                    filter(.other, "Other", "tray")
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 165, ideal: 185, max: 260)
-            .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 9) {
-                    Label(rate(model.items.reduce(0) { $0 + $1.transfer.rateDownload }), systemImage: "arrow.down.circle.fill")
-                        .foregroundStyle(.blue)
-                    Label(rate(model.items.reduce(0) { $0 + $1.transfer.rateUpload }), systemImage: "arrow.up.circle.fill")
-                        .foregroundStyle(.green)
-                    Text(model.online ? model.connection : "Connecting…").font(.caption).foregroundStyle(.secondary)
-                }.monospacedDigit().frame(maxWidth: .infinity, alignment: .leading).padding()
-            }
-        } content: {
-            let visible = rows
-            List(visible, selection: $model.selected) { item in
-                QueueRow(item: item).equatable().tag(item.id)
-                    .contextMenu {
-                        Button(item.transfer.status == 0 ? "Resume" : "Pause") {
-                            model.command(item.transfer.status == 0 ? .start : .stop, item: item)
-                        }
-                        Button(item.transfer.bandwidthPriority > 0 ? "Normal Priority" : "Boost") {
-                            model.command(.boost(item.transfer.bandwidthPriority <= 0), item: item)
-                        }
-                        Button("Show Download Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.transfer.downloadDir)) }
+        let visible = rows
+        let selection = model.current
+        HStack(spacing: 0) {
+            Sidebar(model: model, filter: $filter)
+            Divider()
+            VStack(spacing: 0) {
+                header
+                Divider()
+                HStack(spacing: 0) {
+                    if visible.isEmpty {
+                        empty
+                    } else {
+                        queue(visible)
                     }
-            }
-            .listStyle(.inset)
-            .overlay {
-                if visible.isEmpty {
-                    ContentUnavailableView {
-                        Label(model.online ? "No transfers" : model.connection, systemImage: "arrow.down.to.line.compact")
-                    } description: {
-                        Text(model.online ? "Add a magnet or torrent file, or connect Sonarr and Radarr." : "Waiting for the local engine.")
-                    } actions: {
-                        if model.online {
-                            Button("Add Torrent…") { model.showingAdd = true }.buttonStyle(.borderedProminent)
-                        } else if model.engine == nil {
-                            Button("Retry") { Task { await model.launch() } }
-                        }
+                    if inspect, let item = selection {
+                        Divider()
+                        Inspector(model: model, item: item, close: { inspect = false },
+                                  remove: { removal = item })
+                            .frame(width: 286).id(item.id)
                     }
                 }
-            }
-            .navigationTitle(category?.title ?? "All Transfers")
-            .navigationSplitViewColumnWidth(min: 390, ideal: 560)
-            .searchable(text: $search, prompt: "Filter transfers")
-            .safeAreaInset(edge: .bottom) {
                 if let message = model.message {
+                    Divider()
                     HStack {
                         Text(message).lineLimit(2)
                         Spacer()
-                        Button("Dismiss", systemImage: "xmark") { model.message = nil }.labelsHidden().buttonStyle(.plain)
+                        Button("Dismiss", systemImage: "xmark") { model.message = nil }.labelStyle(.iconOnly).buttonStyle(.plain)
                     }.font(.callout).padding(10).background(.bar)
                 }
             }
-        } detail: {
-            if let item = model.current {
-                Inspector(model: model, item: item).id(item.id)
-            } else {
-                ContentUnavailableView("Select a transfer", systemImage: "sidebar.right",
-                    description: Text("View files, category and library actions."))
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+        .tint(.ocean)
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(Color.ocean, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                    .background(Color.ocean.opacity(0.08)).padding(8).allowsHitTesting(false)
             }
         }
-        .onChange(of: category) { model.selected = nil }
-        .onChange(of: model.selected) { model.files = []; model.showingFiles = false }
-        .toolbar {
-            ToolbarItemGroup {
-                Button("Add", systemImage: "plus") { model.showingAdd = true }.disabled(!model.online)
-                Button(model.current?.transfer.status == 0 ? "Resume" : "Pause",
-                       systemImage: model.current?.transfer.status == 0 ? "play" : "pause") {
-                    if let item = model.current { model.command(item.transfer.status == 0 ? .start : .stop, item: item) }
-                }.disabled(model.current == nil)
-                Button("Remove", systemImage: "minus") { confirmRemove = true }.disabled(model.current == nil)
-                Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                    Picker("Order", selection: $order) {
-                        ForEach(Item.Order.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                    }
-                }
-                SettingsLink { Label("Settings", systemImage: "gearshape") }
-            }
+        .dropDestination(for: URL.self) { urls, _ in
+            let torrents = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "torrent" }
+            for url in torrents { model.open(url) }
+            return !torrents.isEmpty
+        } isTargeted: { dropping = $0 }
+        .onChange(of: visible.map(\.id)) { _, ids in
+            if let key = model.selected, !ids.contains(key) { model.selected = nil }
         }
-        .confirmationDialog("Remove this transfer and keep its files?", isPresented: $confirmRemove) {
-            Button("Remove Transfer", role: .destructive) {
-                if let item = model.current { model.command(.remove, item: item) }
-            }
+        .onChange(of: model.selected) {
+            model.files = []
+            model.showingFiles = false
+            if model.selected != nil { inspect = true }
         }
+        .onChange(of: inspect) { if !inspect { model.showingFiles = false } }
+        .confirmationDialog("Remove this transfer and keep its files?",
+            isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+            presenting: removal) { item in
+            Button("Remove Transfer", role: .destructive) { model.command(.remove, item: item) }
+        } message: { item in Text(item.title) }
         .sheet(isPresented: $model.showingAdd) { AddView(model: model) }
         .alert("swiftTorrent", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
     }
 
-    private func filter(_ kind: LibraryKind?, _ title: String, _ icon: String) -> some View {
-        Button { category = kind } label: {
-            HStack {
-                Label(title, systemImage: icon)
-                Spacer()
-                Text("\(model.items.filter { kind == nil || $0.kind == kind }.count)").foregroundStyle(.secondary)
-            }.contentShape(Rectangle()).padding(.vertical, 5)
-        }.buttonStyle(.plain).listRowBackground(category == kind ? Color.accentColor.opacity(0.16) : Color.clear)
+    private var header: some View {
+        HStack(spacing: 15) {
+            Text(filter.rawValue).font(.system(size: 22, weight: .bold)).lineLimit(1)
+            Spacer(minLength: 0)
+            HStack(spacing: 7) {
+                Button("Find", systemImage: "magnifyingglass") { searching = true }
+                    .labelStyle(.iconOnly).keyboardShortcut("f").buttonStyle(.plain)
+                TextField("Search transfers", text: $search)
+                    .textFieldStyle(.plain).focused($searching)
+                    .onExitCommand { search = ""; searching = false }
+                if !search.isEmpty {
+                    Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly).buttonStyle(.plain)
+                }
+            }
+            .foregroundStyle(.secondary).padding(.horizontal, 10)
+            .frame(minWidth: 145, idealWidth: 210, maxWidth: 230, minHeight: 31)
+            .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+            Menu {
+                Picker("Sort by", selection: $order) {
+                    ForEach(Item.Order.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+            } label: { Image(systemName: "arrow.up.arrow.down") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Sort by \(order.rawValue)")
+            Button("Toggle Inspector", systemImage: "sidebar.right") { inspect.toggle() }
+                .keyboardShortcut("i").labelStyle(.iconOnly).buttonStyle(.plain)
+                .foregroundStyle(inspect && model.selected != nil ? Color.ocean : .secondary)
+                .disabled(model.selected == nil).help("Toggle inspector")
+            Button { model.showingAdd = true } label: {
+                Label("Add Torrent", systemImage: "plus").font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 13).frame(height: 32)
+                    .foregroundStyle(.white).background(Color.ocean.gradient, in: RoundedRectangle(cornerRadius: 9))
+            }.buttonStyle(.plain).disabled(!model.online)
+        }.padding(.horizontal, 24).frame(height: 74).background(WindowDragGestureArea())
+    }
+
+    private func queue(_ visible: [Item]) -> some View {
+        GeometryReader { proxy in
+            let layout = Columns(width: proxy.size.width)
+            VStack(spacing: 0) {
+                layout.header(order: $order)
+                Divider()
+                List(visible, selection: $model.selected) { item in
+                    QueueRow(item: item, columns: layout, selected: model.selected == item.id, model: model)
+                        .equatable()
+                        .tag(item.id)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets())
+                        .contextMenu {
+                            Button(item.transfer.status == 0 ? "Resume" : "Pause") {
+                                model.command(item.transfer.status == 0 ? .start : .stop, item: item)
+                            }
+                            Button(item.transfer.bandwidthPriority > 0 ? "Normal Priority" : "Boost") {
+                                model.command(.boost(item.transfer.bandwidthPriority <= 0), item: item)
+                            }
+                            Button("Show Download Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.transfer.downloadDir)) }
+                            Divider()
+                            Button("Remove Transfer…") { removal = item }
+                        }
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+                .onDeleteCommand { removal = model.current }
+            }
+        }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 10) {
+            if !model.online {
+                Image(systemName: "network.slash").font(.largeTitle).foregroundStyle(.secondary)
+                Text(model.connection).font(.title2.bold())
+                if model.engine == nil { Button("Retry") { Task { await model.launch() } } }
+            } else if model.items.isEmpty {
+                ZStack {
+                    Cover(key: 1, width: 70).rotationEffect(.degrees(-18)).offset(x: -54, y: 8)
+                    Cover(key: 3, width: 70).rotationEffect(.degrees(18)).offset(x: 54, y: 8)
+                    Cover(key: 0, width: 82)
+                }.padding(.bottom, 22)
+                Text("Your queue is empty").font(.system(size: 23, weight: .bold))
+                Text("Drop a .torrent file here or add a magnet link.").foregroundStyle(.secondary)
+                Button("Add Torrent…") { model.showingAdd = true }
+                    .controlSize(.large).buttonStyle(.borderedProminent).padding(.top, 10)
+                SettingsLink { Text("Connect Sonarr or Radarr") }.buttonStyle(.link)
+            } else {
+                Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(.secondary)
+                Text("No matching transfers").font(.title2.bold())
+                Button("Show All Transfers") { search = ""; filter = .all }
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-func bytes(_ value: Int64) -> String { ByteCountFormatter.string(fromByteCount: value, countStyle: .file) }
-func rate(_ value: Int64) -> String { bytes(value) + "/s" }
-
-struct QueueRow: View, Equatable {
-    let item: Item
-    var body: some View {
-        let t = item.transfer
-        HStack(spacing: 12) {
-            Image(systemName: item.kind == .tv ? "tv" : item.kind == .movie ? "film" : "doc")
-                .font(.title2).foregroundStyle(.secondary).frame(width: 32)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    if t.bandwidthPriority > 0 { Image(systemName: "bolt.fill").foregroundStyle(.orange) }
-                    Text(item.title).font(.headline).lineLimit(1)
-                    Spacer()
-                    Text(t.percentDone, format: .percent.precision(.fractionLength(1))).monospacedDigit()
-                }
-                ProgressView(value: t.percentDone).tint(t.complete ? .green : .accentColor)
-                HStack {
-                    Text(t.state)
-                    if !item.detail.isEmpty { Text(item.detail).lineLimit(1) }
-                    Spacer()
-                    Text(t.active ? "↓ \(rate(t.rateDownload))  ↑ \(rate(t.rateUpload))" : bytes(t.sizeWhenDone))
-                }.font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-        }.padding(.vertical, 8)
-    }
+struct WindowDragGestureArea: View {
+    var body: some View { Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()) }
 }

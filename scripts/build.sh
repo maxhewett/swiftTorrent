@@ -42,7 +42,8 @@ done
 sign "$app"
 codesign --verify --strict --deep "$app"
 "$contents/MacOS/transmission-daemon" --version
-mkdir -p release-artifacts
-ditto -c -k --keepParent "$app" release-artifacts/swiftTorrent-Next.zip
-ditto "$app" "release-artifacts/swiftTorrent Next.app"
-echo "Built release-artifacts/swiftTorrent Next.app"
+output="${ARTIFACT_DIR:-release-artifacts}"
+mkdir -p "$output"
+ditto -c -k --keepParent "$app" "$output/swiftTorrent-Next.zip"
+ditto "$app" "$output/swiftTorrent Next.app"
+echo "Built $output/swiftTorrent Next.app"

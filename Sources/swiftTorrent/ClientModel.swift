@@ -5,7 +5,12 @@ import TorrentKit
 @MainActor @Observable
 final class ClientModel {
     static let shared = ClientModel()
+    private let isolated = CommandLine.arguments.contains("--isolated")
+    var rpcPort: Int { isolated ? 29091 : 19091 }
+    var grabPort: UInt16 { isolated ? 28180 : 18180 }
     private(set) var items: [Item] = []
+    private(set) var samples = [Bandwidth()]
+    private var lastSample = ContinuousClock.now - .seconds(2)
     private(set) var connection = "Starting engine…"
     private(set) var online = false
     private(set) var engine: Daemon?
@@ -39,7 +44,6 @@ final class ClientModel {
         guard engine == nil, !shuttingDown else { return }
         do {
             let binary = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("transmission-daemon")
-            let isolated = CommandLine.arguments.contains("--isolated")
             let scratch = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory())
             let root = isolated ? scratch.appendingPathComponent("swiftTorrent-\(ProcessInfo.processInfo.processIdentifier)") :
                 FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -51,7 +55,7 @@ final class ClientModel {
             let executable = binary
             #endif
             if isolated { autoCopy = false; movies = ""; shows = "" }
-            let daemon = try Daemon(root: root, binary: executable, offline: isolated)
+            let daemon = try Daemon(root: root, binary: executable, port: rpcPort, offline: isolated)
             engine = daemon
             let storage = try Library(root: root)
             library = storage
@@ -62,10 +66,15 @@ final class ClientModel {
             seedRatio = info.seedRatioLimited ? info.seedRatioLimit : 0
             connection = "Transmission " + String(info.version.prefix(while: { $0 != " " }))
             online = true
+            if isolated {
+                // Profile the visible queue even when another build is open.
+                NSApp.activate()
+                NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
+            }
             for file in deferredFiles { open(file) }
             deferredFiles.removeAll()
             do {
-                server = try GrabServer(onError: { [weak self] detail in
+                server = try GrabServer(port: grabPort, onError: { [weak self] detail in
                     Task { @MainActor in self?.error = "Grab callback unavailable. " + detail }
                 }, receive: { [weak self] grab in
                     try await storage.record(grab)
@@ -97,6 +106,17 @@ final class ClientModel {
         timer?.cancel()
         do {
             let transfers = try await engine.rpc.transfers()
+            // Reuse the queue snapshot. Rapid actions do not advance the graph.
+            if lastSample.duration(to: .now) >= .seconds(1) {
+                lastSample = .now
+                let rates = transfers.reduce(into: Bandwidth()) { total, transfer in
+                    total.down += transfer.rateDownload
+                    total.up += transfer.rateUpload
+                }
+                if rates != Bandwidth() || samples.contains(where: { $0 != Bandwidth() }) {
+                    samples = Array(samples.suffix(29)) + [rates]
+                }
+            }
             let incoming = await library.items(transfers)
             if incoming != items {
                 items = incoming
@@ -121,6 +141,10 @@ final class ClientModel {
         busy = false
         guard !shuttingDown else { return }
         let visible = NSApp.occlusionState.contains(.visible)
+        if isolated {
+            let line = "Profile refresh: \(items.count) rows, visible=\(visible), online=\(online)\n"
+            FileHandle.standardError.write(Data(line.utf8))
+        }
         let seconds = pending ? 0 : !online ? 10 : !visible ? 12 : items.contains { $0.transfer.active } ? 2 : 6
         pending = false
         timer = Task { [weak self] in

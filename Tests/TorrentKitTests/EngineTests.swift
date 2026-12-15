@@ -39,6 +39,7 @@ import Testing
         let second = try await api.add(.torrent(torrent), category: "movie", paused: true)
         let rows = try await api.transfers()
         #expect(rows.count == 2)
+        #expect(rows.allSatisfy { $0.eta != nil && $0.leftUntilDone != nil })
         #expect(rows.first(where: { $0.id == first })?.status == 0)
         let files = try await api.files(second)
         #expect(files.first?.name == "test.mkv")
@@ -67,12 +68,12 @@ import Testing
 }
 
 private func fixture(_ name: String, status: Int = 0, priority: Int = 0,
-                     progress: Double = 1, directory: String = "/tmp") throws -> Transfer {
+                     progress: Double = 1, directory: String = "/tmp", down: Int = 0, up: Int = 0) throws -> Transfer {
     let values: [String: Any] = [
         "hash_string": String(repeating: String(name.prefix(1)), count: 40),
         "name": name, "download_dir": directory, "error_string": "", "labels": [String](),
         "status": status, "peers_connected": 0, "queue_position": 0, "bandwidth_priority": priority,
-        "error": 0, "rate_download": 0, "rate_upload": 0, "size_when_done": 3,
+        "error": 0, "rate_download": down, "rate_upload": up, "size_when_done": 3,
         "added_date": 1, "percent_done": progress, "metadata_percent_complete": 1, "upload_ratio": 0
     ]
     let decoder = JSONDecoder()
@@ -88,6 +89,14 @@ private func fixture(_ name: String, status: Int = 0, priority: Int = 0,
     ].map { Item($0, grab: nil) }
     #expect(Item.sorted(rows, by: .activity).map(\.title) == ["f", "b", "a", "c", "d", "e"])
     #expect(Item.sorted(rows, by: .title).map(\.title) == ["a", "b", "c", "d", "e", "f"])
+}
+
+@Test func speedOrderUsesBothDirectionsAndBreaksTiesByTitle() throws {
+    let rows = try [
+        fixture("alpha", down: 100), fixture("bravo", up: 100),
+        fixture("charlie", down: 60, up: 60), fixture("delta")
+    ].map { Item($0, grab: nil) }
+    #expect(Item.sorted(rows, by: .speed).map(\.title) == ["charlie", "alpha", "bravo", "delta"])
 }
 
 @Test func libraryCopies() async throws {

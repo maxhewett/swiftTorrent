@@ -112,7 +112,7 @@ public struct Item: Identifiable, Equatable, Sendable {
         }
     }
 
-    public enum Order: String, CaseIterable, Sendable { case activity, title, progress, newest, size }
+    public enum Order: String, CaseIterable, Sendable { case activity, title, progress, speed, newest, size }
 
     public static func sorted(_ rows: [Item], by order: Order) -> [Item] {
         func rank(_ t: Transfer) -> Int {
@@ -137,6 +137,9 @@ public struct Item: Identifiable, Equatable, Sendable {
                 if a.addedDate != b.addedDate { return a.addedDate > b.addedDate }
             case .size:
                 if a.sizeWhenDone != b.sizeWhenDone { return a.sizeWhenDone > b.sizeWhenDone }
+            case .speed:
+                let x = a.rateDownload + a.rateUpload, y = b.rateDownload + b.rateUpload
+                if x != y { return x > y }
             case .title: break
             }
             let names = left.title.localizedStandardCompare(right.title)
