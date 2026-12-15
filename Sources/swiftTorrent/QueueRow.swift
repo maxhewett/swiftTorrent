@@ -69,13 +69,7 @@ struct TransferProgress: View {
                 Text(transfer.percentDone, format: .percent.precision(.fractionLength(0...1)))
                     .monospacedDigit().foregroundStyle(.secondary)
             }.font(.system(size: 12)).lineLimit(1)
-            Capsule().fill(.primary.opacity(0.09)).frame(height: 5)
-                .overlay(alignment: .leading) {
-                    GeometryReader { geo in
-                        Capsule().fill(transfer.tint.gradient)
-                            .frame(width: geo.size.width * min(1, max(0, transfer.percentDone)))
-                    }
-                }
+            ProgressTrack(transfer: transfer)
         }
     }
 }
@@ -92,10 +86,9 @@ struct QueueRow: View, Equatable {
 
     var body: some View {
         let t = item.transfer
-        let paused = t.status == 0
         HStack(spacing: columns.gap) {
             HStack(spacing: 12) {
-                Cover(item, width: 37).equatable()
+                Poster(item: item, width: 36, artwork: model.artwork)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 5) {
                         if t.bandwidthPriority > 0 {
@@ -126,15 +119,7 @@ struct QueueRow: View, Equatable {
                 Text(t.remaining).font(.callout.monospacedDigit()).foregroundStyle(Color.secondary)
                     .frame(width: 68, alignment: .trailing)
             }
-            Button {
-                model.command(paused ? .start : .stop, item: item)
-            } label: {
-                Image(systemName: paused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 10, weight: .bold)).foregroundStyle(Color.secondary)
-                    .frame(width: 24, height: 24).background(Color.primary.opacity(0.06), in: Circle())
-            }
-            .buttonStyle(.plain).help(paused ? "Resume" : "Pause")
-            .accessibilityLabel(paused ? "Resume" : "Pause")
+            PlaybackButton(item: item, model: model)
         }
         .padding(.horizontal, columns.inset).frame(height: 76)
         .background(selected ? Color.ocean.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 9))
@@ -148,5 +133,52 @@ struct QueueRow: View, Equatable {
             Image(systemName: symbol).foregroundStyle(color).fontWeight(.bold)
             Text(rate(value)).foregroundStyle(Color.primary)
         }.font(.callout.monospacedDigit()).lineLimit(1)
+    }
+}
+
+struct ProgressTrack: View {
+    let transfer: Transfer
+    var onArtwork = false
+    @MotionPreference private var reduceMotion
+    var body: some View {
+        let progress = min(1, max(0, transfer.percentDone))
+        // Animate a change of state, never every progress sample. Scaling the fill
+        // avoids relaying out the surrounding list or gallery on animation frames.
+        Capsule().fill(onArtwork ? Color.white.opacity(0.28) : Color.primary.opacity(0.09))
+            .frame(height: onArtwork ? 3 : 5)
+            .overlay {
+                Capsule().fill((onArtwork ? Color.white : transfer.tint).gradient)
+                    .scaleEffect(x: progress, anchor: .leading)
+                    .animation(reduceMotion ? nil : .settle, value: transfer.status)
+            }
+    }
+}
+
+struct PlaybackButton: View {
+    let item: Item
+    let model: ClientModel
+    var onArtwork = false
+    @MotionPreference private var reduceMotion
+    @State private var hovered = false
+
+    var body: some View {
+        let paused = item.transfer.status == 0
+        let side: CGFloat = onArtwork ? 28 : 24
+        Button {
+            model.command(paused ? .start : .stop, item: item)
+        } label: {
+            Image(systemName: paused ? "play.fill" : "pause.fill")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(onArtwork || hovered ? Color.white : .secondary)
+                .frame(width: side, height: side)
+                .background(hovered ? Color.ocean : onArtwork ? .black.opacity(0.56) : .primary.opacity(0.06), in: Circle())
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .animation(reduceMotion ? nil : .settle, value: paused)
+                .scaleEffect(hovered && !reduceMotion ? 1.08 : 1)
+                .animation(reduceMotion ? nil : .settle, value: hovered)
+        }.buttonStyle(.plain).onHover { hovered = $0 }
+        .disabled(!model.online)
+        .help(paused ? "Resume" : "Pause")
+        .accessibilityLabel(paused ? "Resume" : "Pause")
     }
 }

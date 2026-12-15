@@ -14,6 +14,7 @@ import TorrentKit
                     if model.online { model.wake() }
                 }
         }
+        .defaultLaunchBehavior(.presented)
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1160, height: 740)
         .commands {
@@ -27,6 +28,9 @@ import TorrentKit
 
 struct QueueView: View {
     @Bindable var model: ClientModel
+    @AppStorage("queueMode") private var mode = QueueMode.list
+    @MotionPreference private var reduceMotion
+    @Environment(\.openSettings) private var openSettings
     @State private var filter = QueueFilter.all
     @State private var search = ""
     @State private var removal: Item?
@@ -57,15 +61,24 @@ struct QueueView: View {
                     if visible.isEmpty {
                         empty
                     } else {
-                        queue(visible)
+                        Group {
+                            if mode == .gallery {
+                                PosterGallery(items: visible, model: model, remove: { removal = $0 })
+                            } else {
+                                queue(visible)
+                            }
+                        }.animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: mode)
                     }
                     if inspect, let item = selection {
                         Divider()
                         Inspector(model: model, item: item, close: { inspect = false },
                                   remove: { removal = item })
                             .frame(width: 286).id(item.id)
+                            .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
                     }
                 }
+                .clipped()
+                .animation(reduceMotion ? nil : .settle, value: inspect && selection != nil)
                 if let message = model.message {
                     Divider()
                     HStack {
@@ -110,7 +123,7 @@ struct QueueView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 15) {
+        HStack(spacing: 12) {
             Text(filter.rawValue).font(.system(size: 22, weight: .bold)).lineLimit(1)
             Spacer(minLength: 0)
             HStack(spacing: 7) {
@@ -126,6 +139,7 @@ struct QueueView: View {
             .foregroundStyle(.secondary).padding(.horizontal, 10)
             .frame(minWidth: 145, idealWidth: 210, maxWidth: 230, minHeight: 31)
             .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+            ModeSwitch(mode: $mode)
             Menu {
                 Picker("Sort by", selection: $order) {
                     ForEach(Item.Order.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
@@ -157,17 +171,7 @@ struct QueueView: View {
                         .tag(item.id)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets())
-                        .contextMenu {
-                            Button(item.transfer.status == 0 ? "Resume" : "Pause") {
-                                model.command(item.transfer.status == 0 ? .start : .stop, item: item)
-                            }
-                            Button(item.transfer.bandwidthPriority > 0 ? "Normal Priority" : "Boost") {
-                                model.command(.boost(item.transfer.bandwidthPriority <= 0), item: item)
-                            }
-                            Button("Show Download Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.transfer.downloadDir)) }
-                            Divider()
-                            Button("Remove Transfer…") { removal = item }
-                        }
+                        .contextMenu { TransferMenu(item: item, model: model, remove: { removal = $0 }) }
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
                 .onDeleteCommand { removal = model.current }
@@ -191,7 +195,10 @@ struct QueueView: View {
                 Text("Drop a .torrent file here or add a magnet link.").foregroundStyle(.secondary)
                 Button("Add Torrent…") { model.showingAdd = true }
                     .controlSize(.large).buttonStyle(.borderedProminent).padding(.top, 10)
-                SettingsLink { Text("Connect Sonarr or Radarr") }.buttonStyle(.link)
+                Button("Connect Sonarr or Radarr") {
+                    model.preferences = .clients
+                    openSettings()
+                }.buttonStyle(.link)
             } else {
                 Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(.secondary)
                 Text("No matching transfers").font(.title2.bold())

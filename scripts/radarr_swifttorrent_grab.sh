@@ -16,6 +16,7 @@ post_grab() {
     --request POST \
     --header "Content-Type: application/x-www-form-urlencoded" \
     --data-urlencode "source=radarr" \
+    --data-urlencode "mediaId=${radarr_movie_id:-}" \
     --data-urlencode "eventType=${radarr_eventtype:-Grab}" \
     --data-urlencode "downloadId=${radarr_download_id}" \
     --data-urlencode "type=movie" \

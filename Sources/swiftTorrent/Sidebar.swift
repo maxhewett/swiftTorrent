@@ -53,6 +53,9 @@ struct Bandwidth: Equatable {
 struct Sidebar: View {
     let model: ClientModel
     @Binding var filter: QueueFilter
+    @MotionPreference private var reduceMotion
+    @Environment(\.openSettings) private var openSettings
+    @Namespace private var highlight
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -74,6 +77,19 @@ struct Sidebar: View {
                 }.padding(.horizontal, 10).padding(.vertical, 12)
             }
             Spacer(minLength: 8)
+            if model.artwork.connections.isEmpty && !model.artwork.isolated {
+                Button {
+                    model.preferences = .artwork
+                    openSettings()
+                } label: {
+                    HStack {
+                        Image(systemName: "photo.stack")
+                        Text("Connect posters").font(.callout.weight(.medium))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.foregroundStyle(.blue).contentShape(Rectangle())
+                }.buttonStyle(.plain).padding(.horizontal, 18).padding(.top, 6)
+            }
             Throughput(samples: model.samples)
             Divider().padding(.horizontal, 16)
             HStack(spacing: 7) {
@@ -96,7 +112,9 @@ struct Sidebar: View {
         let selected = filter == entry
         let count = model.items.count(where: entry.matches)
         if entry != .errors || count > 0 || selected {
-            Button { filter = entry } label: {
+            Button {
+                withAnimation(reduceMotion ? nil : .settle) { filter = entry }
+            } label: {
                 HStack(spacing: 9) {
                     Image(systemName: entry.icon).font(.system(size: 15, weight: .medium)).frame(width: 19)
                         .foregroundStyle(entry == .errors ? Color.orange : selected ? .blue : .secondary)
@@ -106,7 +124,12 @@ struct Sidebar: View {
                 }
                 .padding(.horizontal, 11).frame(height: 34)
                 .foregroundStyle(selected ? Color.blue : .primary)
-                .background(selected ? Color.ocean.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 8).fill(Color.ocean.opacity(0.13))
+                            .matchedGeometryEffect(id: "filter", in: highlight)
+                    }
+                }
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
         }

@@ -18,6 +18,7 @@ public enum LibraryKind: String, Codable, CaseIterable, Sendable {
 public struct Grab: Codable, Sendable, Equatable {
     public let hash, source, title: String
     public let year, season: Int?
+    public let mediaID: Int?
     public let episodes: [Int]
     public let ids: [String: String]
     public var kind: LibraryKind { source == "sonarr" ? .tv : .movie }
@@ -30,6 +31,7 @@ public struct Grab: Codable, Sendable, Equatable {
             }
             for key in ["movie", "series"] {
                 if let item = json[key] as? [String: Any] {
+                    if let id = item["id"] as? Int { fields["mediaid"] = String(id) }
                     fields["source"] = key == "movie" ? "radarr" : "sonarr"
                     for (key, value) in item where value is String || value is NSNumber {
                         fields[key.lowercased()] = String(describing: value)
@@ -56,6 +58,7 @@ public struct Grab: Codable, Sendable, Equatable {
         hash = key
         source = origin
         title = name
+        mediaID = fields["mediaid"].flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
         year = fields["year"].flatMap(Int.init)
         season = fields["seasonnumber"].flatMap(Int.init)
         episodes = (fields["episodenumbers"] ?? "").split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.sorted()
@@ -76,12 +79,16 @@ public struct Item: Identifiable, Equatable, Sendable {
     private static let release = try! NSRegularExpression(
         pattern: #"(?i)^(.+?)[. _(-]+(?:s([0-9]{1,2})(?:e([0-9]{1,3}))?|((?:19|20)[0-9]{2}))(?:[. _)\-]|$)"#
     )
+    public var episodeLabel: String? {
+        guard let season else { return nil }
+        let numbers = grab?.episodes ?? episode.map { [$0] } ?? []
+        return String(format: "S%02d", season) + numbers.map { String(format: "E%02d", $0) }.joined()
+    }
+
     public var detail: String {
         var parts: [String] = []
         if let year { parts.append(String(year)) }
-        if let season {
-            parts.append(String(format: "S%02d", season) + (grab?.episodes ?? episode.map { [$0] } ?? []).map { String(format: "E%02d", $0) }.joined())
-        }
+        if let episodeLabel { parts.append(episodeLabel) }
         if let origin = grab?.source { parts.append(origin.capitalized) }
         return parts.joined(separator: " · ")
     }

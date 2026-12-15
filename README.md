@@ -11,6 +11,12 @@ A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and late
 
 The beta keeps its own engine state, password and metadata in `~/Library/Application Support/swiftTorrent Next`. It does not import the 0.35 queue, settings or partially downloaded data. Keep the two clients in separate download directories. Avoid having both clients manage the same release. Quitting Next shuts down its private engine.
 
+## Posters and navigation
+
+Choose **Settings → Posters** and test each service using its server URL and API key. Use the list (⌘1) for speeds and estimates, or the gallery (⌘2) for posters. Both keep the same sort order, filters and selection. In the gallery, select a cover and use the arrow keys to browse. Click the artwork in the inspector for a larger preview. Right-click a transfer and choose **Refresh Poster** to retry a missing or outdated image.
+
+The gallery uses static thumbnails and short transitions for user actions. Reduce Motion in macOS or in **Settings → Transfers** disables those transitions. The [integration guide](docs/arr-integration.md#connect-posters) explains how artwork is matched and cached.
+
 ## Organize media
 
 If Sonarr or Radarr imports your downloads, keep automatic copying disabled. Otherwise choose movie and TV library roots in Settings. **Copy Media** copies completed, wanted media and sidecar files into folders such as `Film (2025)` or `Series/Season 02`. It preserves the original for seeding and reports a conflict if an existing file differs. Automatic copying requires an On Grab match and remembers successful imports across launches.
@@ -23,7 +29,7 @@ The new Swift package owns presentation, media organization and metadata. [Trans
 
 Stack samples from 0.35 repeatedly showed store decoding and normalization inside priority lookups and sorting. This build loads metadata once, sorts in memory and only requests file lists for an expanded inspector. The app refreshes after actions and coalesces concurrent refreshes. The normal interval is 2 seconds during traffic or verification, 6 seconds at rest and 12 seconds when hidden. Unchanged snapshots leave the displayed rows alone.
 
-Cover illustrations are drawn locally from the title. The bandwidth graph uses the last 30 queue samples and adds no timer. This beta omits the old poster lookup, custom web interface and Sparkle updater. The 0.35 project, native bridge and frameworks are retained for comparison. The new build uses the existing icon and grab scripts. Open `Package.swift` for the new code. The Xcode project still builds [0.35](https://github.com/maxhewett/swiftTorrent/tree/a1f138f5).
+Unmatched media gets a local illustration. The bandwidth graph uses the last 30 queue samples and adds no timer. This beta uses the bundled Transmission web interface and omits the Sparkle updater. The 0.35 project, native bridge and frameworks are retained for comparison. The new build uses the existing icon and grab scripts. Open `Package.swift` for the new code. The Xcode project still builds [0.35](https://github.com/maxhewett/swiftTorrent/tree/a1f138f5).
 
 ## Build and verify
 
@@ -39,3 +45,6 @@ python3 scripts/profile.py 100
 The build writes an app and ZIP under `release-artifacts/`. Set `SIGN_IDENTITY` to a Developer ID Application identity to sign with the hardened runtime. Notarization is a separate step. License notices are in `Contents/Resources/Licenses`.
 
 The tests use a local daemon with generated fixtures, including restart and paused state. Profiling uses separate loopback ports 29091 and 28180. Set the same ARTIFACT_DIR environment variable for the build and profiler to use a different output folder. The profiler starts the packaged app with a temporary library, checks both grab scripts, the web UI and legacy RPC, then verifies a 64 MiB private download from a loopback web seed alongside 100 paused magnets. It reports process CPU time as a percentage of one core and sums resident memory, which can count shared pages twice. It does not simulate a busy public swarm or a live *arr import.
+
+
+To profile gallery mode, run `python3 scripts/profile.py 100 --posters /path/to/jpeg-folder` with a folder of sample `.jpg` files. A temporary loopback server emulates both services, maps 100 transfers to six shared covers and checks for duplicate poster fetches. The profiler uses a temporary cache and skips user Keychain access.

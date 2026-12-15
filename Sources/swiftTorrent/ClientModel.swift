@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Observation
 import TorrentKit
 
@@ -6,6 +7,8 @@ import TorrentKit
 final class ClientModel {
     static let shared = ClientModel()
     private let isolated = CommandLine.arguments.contains("--isolated")
+    let artwork = Artwork()
+    var preferences = Preferences.Page.transfers
     var rpcPort: Int { isolated ? 29091 : 19091 }
     var grabPort: UInt16 { isolated ? 28180 : 18180 }
     private(set) var items: [Item] = []
@@ -14,6 +17,7 @@ final class ClientModel {
     private(set) var connection = "Starting engine…"
     private(set) var online = false
     private(set) var engine: Daemon?
+    private var profileWindow: NSWindow?
     private var library: Library?
     private var server: GrabServer?
     private var timer: Task<Void, Never>?
@@ -55,6 +59,7 @@ final class ClientModel {
             let executable = binary
             #endif
             if isolated { autoCopy = false; movies = ""; shows = "" }
+            Task { await artwork.restore(scratch: isolated ? root : nil) }
             let daemon = try Daemon(root: root, binary: executable, port: rpcPort, offline: isolated)
             engine = daemon
             let storage = try Library(root: root)
@@ -68,8 +73,20 @@ final class ClientModel {
             online = true
             if isolated {
                 // Profile the visible queue even when another build is open.
+                if let window = NSApp.windows.first(where: { $0.canBecomeMain }) {
+                    profileWindow = window
+                } else {
+                    // A second process launched from the CLI can lack a restored scene.
+                    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 740),
+                                          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+                    window.isReleasedWhenClosed = false
+                    window.contentView = NSHostingView(rootView: QueueView(model: self))
+                    window.center()
+                    profileWindow = window
+                }
+                profileWindow?.title = "swiftTorrent • Isolated test"
+                profileWindow?.makeKeyAndOrderFront(nil)
                 NSApp.activate()
-                NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
             }
             for file in deferredFiles { open(file) }
             deferredFiles.removeAll()

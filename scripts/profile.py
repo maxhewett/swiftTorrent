@@ -1,4 +1,5 @@
 """Exercise the packaged UI and daemon with a private, localhost-only web seed."""
+import argparse
 import base64
 import hashlib
 import http.client
@@ -9,7 +10,6 @@ from pathlib import Path
 import re
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -24,7 +24,41 @@ class Seed(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def serve_art(self):
+        if not self.server.posters or self.headers.get("X-Api-Key") != "fixture":
+            self.send_error(403)
+            return
+        service, _, _, action, *tail = self.path.split("?", 1)[0].strip("/").split("/")
+        if service not in ["Sonarr", "Radarr"]:
+            self.send_error(404)
+            return
+        if action == "queue":
+            items = []
+            for index in range(self.server.count):
+                if (index % 2 == 0) == (service == "Sonarr"):
+                    key = hashlib.sha1(f"fixture-{index}".encode()).hexdigest()
+                    field = "seriesId" if service == "Sonarr" else "movieId"
+                    items.append({"downloadId": key.upper(), field: index % 6 + 1})
+            data = json.dumps({"records": items, "totalRecords": len(items)}).encode()
+            mime = "application/json"
+        elif action == "mediacover" and tail[1] == "poster-500.jpg":
+            with self.server.lock:
+                self.server.art_hits.append(self.path)
+            data = self.server.posters[(int(tail[0])-1) % len(self.server.posters)].read_bytes()
+            mime = "image/jpeg"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
+        if "/api/v3/" in self.path:
+            self.serve_art()
+            return
         start, end = map(int, re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers["Range"]).groups())
         self.send_response(206)
         self.send_header("Content-Range", f"bytes {start}-{end}/{SIZE}")
@@ -106,7 +140,7 @@ def profile(app, root, seed):
     page = web.getresponse()
     assert page.status == 200 and b"<html" in page.read().lower()
     web.close()
-    count = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+    count = seed.count
     for index in range(count):
         key = hashlib.sha1(f"fixture-{index}".encode()).hexdigest()
         rpc("torrent_add", filename=f"magnet:?xt=urn:btih:{key}&dn=Example.{index}", paused=True,
@@ -121,18 +155,22 @@ def profile(app, root, seed):
     rpc("session_set", speed_limit_down_enabled=True, speed_limit_down=3072)
     rpc("torrent_add", metainfo=base64.b64encode(torrent).decode(), paused=True)
     subprocess.run([str(APP / "Resources/ArrScripts/sonarr_swifttorrent_grab.sh")], check=True,
-                   env=dict(os.environ, sonarr_download_id=hashlib.sha1(info).hexdigest(), sonarr_series_title="Offline Sample",
+                   env=dict(os.environ, sonarr_download_id=hashlib.sha1(info).hexdigest(), sonarr_series_title="Offline Sample", sonarr_series_id="1",
                             sonarr_release_seasonnumber="2", sonarr_release_episodenumbers="1",
                             SWIFTTORRENT_WEBUI_BASE_URL="http://127.0.0.1:28180"))
     film = hashlib.sha1(b"radarr-fixture").hexdigest()
     subprocess.run([str(APP / "Resources/ArrScripts/radarr_swifttorrent_grab.sh")], check=True,
-                   env=dict(os.environ, radarr_download_id=film, radarr_movie_title="Movie Sample",
+                   env=dict(os.environ, radarr_download_id=film, radarr_movie_title="Movie Sample", radarr_movie_id="2",
                             radarr_movie_year="2025", SWIFTTORRENT_WEBUI_BASE_URL="http://127.0.0.1:28180"))
     time.sleep(3)
     grabs = json.loads((root / "library.json").read_text())["grabs"]
+    assert grabs[film]["mediaID"] == 2
+    assert grabs[hashlib.sha1(info).hexdigest()]["mediaID"] == 1
     assert grabs[film]["year"] == 2025
     assert grabs[hashlib.sha1(info).hexdigest()]["season"] == 2
     assert len(rpc("torrent_get", fields=["id"])["torrents"]) == count + 1
+    if seed.posters:
+        assert seed.art_hits, "Gallery did not request any artwork. Check window visibility."
     measure("Paused", pids, 8)
     rpc("torrent_start", ids=[hashlib.sha1(info).hexdigest()])
     def progress():
@@ -152,17 +190,39 @@ def profile(app, root, seed):
     assert (root / "swiftTorrent Next/test.mkv").read_bytes() == PIECE * COUNT
     time.sleep(5)
     measure("Seeding", pids, 8)
+    if seed.posters:
+        cached = list((root / "Posters").glob("*/*.jpg"))
+        print(f"Poster requests: {len(seed.art_hits)}, JPEGs cached: {len(cached)}")
+        assert 0 < len(seed.art_hits) == len(set(seed.art_hits)) == len(cached)
+        if count >= 6:
+            assert all(any(s in url for url in seed.art_hits) for s in ("Sonarr", "Radarr"))
+
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("count", type=int, nargs="?", default=0)
+    parser.add_argument("--posters", type=Path, help="Serve sample JPEGs from this folder to test the gallery")
+    args = parser.parse_args()
     for port in [28180, 29091]:
         with socket.socket() as check:
             if check.connect_ex(("127.0.0.1", port)) == 0:
                 raise RuntimeError("The isolated profiling ports are busy.")
     with tempfile.TemporaryDirectory() as folder, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Seed) as seed:
+        seed.count = args.count
+        seed.posters = sorted(args.posters.glob("*.jpg")) if args.posters else []
+        seed.lock = threading.Lock()
+        seed.art_hits = []
+        env = dict(os.environ, TMPDIR=folder, PATH="/usr/bin:/bin")
+        env.pop("ST_TEST_ART_PORT", None)
+        launch = [str(APP / "MacOS/swiftTorrent"), "--isolated", "-ApplePersistenceIgnoreState", "YES"]
+        if args.posters:
+            if not seed.posters:
+                raise RuntimeError("Provide a folder containing at least one JPEG.")
+            env["ST_TEST_ART_PORT"] = str(seed.server_port)
+            launch.extend(["-queueMode", "gallery"])
         threading.Thread(target=seed.serve_forever, daemon=True).start()
-        app = subprocess.Popen([str(APP / "MacOS/swiftTorrent"), "--isolated"],
-                               env=dict(os.environ, TMPDIR=folder, PATH="/usr/bin:/bin"))
+        app = subprocess.Popen(launch, env=env)
         try:
             profile(app, Path(folder) / f"swiftTorrent-{app.pid}", seed)
         finally:

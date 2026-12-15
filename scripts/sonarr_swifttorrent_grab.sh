@@ -16,6 +16,7 @@ post_grab() {
     --request POST \
     --header "Content-Type: application/x-www-form-urlencoded" \
     --data-urlencode "source=sonarr" \
+    --data-urlencode "mediaId=${sonarr_series_id:-}" \
     --data-urlencode "eventType=${sonarr_eventtype:-Grab}" \
     --data-urlencode "downloadId=${sonarr_download_id}" \
     --data-urlencode "type=show" \

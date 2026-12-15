@@ -67,7 +67,7 @@ import Testing
     await engine.stop()
 }
 
-private func fixture(_ name: String, status: Int = 0, priority: Int = 0,
+func fixture(_ name: String, status: Int = 0, priority: Int = 0,
                      progress: Double = 1, directory: String = "/tmp", down: Int = 0, up: Int = 0) throws -> Transfer {
     let values: [String: Any] = [
         "hash_string": String(repeating: String(name.prefix(1)), count: 40),

@@ -8,6 +8,7 @@ struct Inspector: View {
     let close: () -> Void
     let remove: () -> Void
     @State private var move = false
+    @State private var preview = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,7 +20,18 @@ struct Inspector: View {
             }.padding(.horizontal, 18).frame(height: 34)
             Divider()
             HStack(spacing: 13) {
-                Cover(item, width: 57).equatable()
+                Button { preview.toggle() } label: {
+                    Poster(item: item, width: 72, artwork: model.artwork)
+                        .shadow(color: .black.opacity(0.15), radius: 5, y: 3)
+                }
+                .buttonStyle(.plain).help("Preview artwork").accessibilityLabel("Preview artwork")
+                .popover(isPresented: $preview, arrowEdge: .leading) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Poster(item: item, width: 224, artwork: model.artwork)
+                        Text(item.title).font(.headline).lineLimit(2)
+                        if !item.detail.isEmpty { Text(item.detail).foregroundStyle(.secondary).lineLimit(2) }
+                    }.frame(width: 224).padding(12)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.title).font(.system(size: 17, weight: .bold)).lineLimit(2).textSelection(.enabled)
                     Text(item.detail.isEmpty ? item.kind.title : item.detail)
@@ -213,6 +225,7 @@ struct AddView: View {
 }
 
 struct Preferences: View {
+    enum Page: String, CaseIterable { case transfers = "Transfers", artwork = "Posters", clients = "Sonarr & Radarr" }
     @Bindable var model: ClientModel
     @Environment(\.dismiss) private var dismiss
     @State private var downloads = ""
@@ -221,43 +234,69 @@ struct Preferences: View {
     @State private var movies = ""
     @State private var shows = ""
     @State private var automatic = false
+    @AppStorage("reduceMotion") private var reduceMotion = false
 
     var body: some View {
-        Form {
-            Section("Transfers") {
-                directory("Downloads", $downloads)
-                Stepper("Active downloads  \(limit)", value: $limit, in: 1...100)
-                TextField("Stop seeding at ratio (0 for unlimited)", value: $ratio, format: .number)
-            }
-            Section("Library") {
-                directory("Movies", $movies)
-                directory("TV shows", $shows)
-                Toggle("Copy completed Radarr and Sonarr media automatically", isOn: $automatic)
-                Text("Leave this off when Sonarr or Radarr handles imports. Copy keeps the original for seeding.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Sonarr & Radarr") {
-                LabeledContent("Transmission", value: "127.0.0.1  ·  " + String(model.rpcPort))
-                LabeledContent("Username", value: "swiftTorrent")
-                Button("Copy RPC Password") {
-                    if let password = model.engine?.password {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(password, forType: .string)
+        VStack(spacing: 0) {
+            Picker("Settings", selection: $model.preferences) {
+                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().padding(.top, 20)
+            Form {
+                switch model.preferences {
+                case .transfers:
+                    Section("Transfers") {
+                        directory("Downloads", $downloads)
+                        Stepper("Active downloads  \(limit)", value: $limit, in: 1...100)
+                        TextField("Stop seeding at ratio (0 for unlimited)", value: $ratio, format: .number)
+                    }
+                    Section("Library") {
+                        directory("Movies", $movies)
+                        directory("TV shows", $shows)
+                        Toggle("Copy completed Radarr and Sonarr media automatically", isOn: $automatic)
+                        Text("Leave this off when Sonarr or Radarr handles imports. Copy keeps the original for seeding.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section("Appearance") {
+                        Toggle("Reduce motion", isOn: $reduceMotion)
+                        Text("The macOS Reduce Motion setting always takes priority.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button("Apply") {
+                        model.applySettings(downloads: downloads, limit: limit, ratio: ratio, movies: movies, shows: shows, automatic: automatic)
+                        dismiss()
+                    }.disabled(!model.online || downloads.isEmpty || ratio < 0).keyboardShortcut(.defaultAction)
+                case .artwork:
+                    Section {
+                        Text("Use each server’s URL and API key from Settings → General. Keys are saved to macOS Keychain after a successful test.")
+                        Text("Posters stay on this Mac for offline use. Use HTTPS for remote servers.").foregroundStyle(.secondary)
+                    }
+                    ForEach(MediaService.allCases, id: \.self) { service in
+                        ServerForm(service: service, artwork: model.artwork)
+                    }
+                case .clients:
+                    Section("Sonarr & Radarr") {
+                        LabeledContent("Transmission", value: "127.0.0.1  ·  " + String(model.rpcPort))
+                        LabeledContent("Username", value: "swiftTorrent")
+                        Button("Copy RPC Password") {
+                            if let password = model.engine?.password {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(password, forType: .string)
+                            }
+                        }
+                        LabeledContent("On Grab", value: "http://127.0.0.1:" + String(model.grabPort) + "/api/arr/grab")
+                        HStack {
+                            Button("Show Scripts") {
+                                if let folder = Bundle.main.resourceURL?.appendingPathComponent("ArrScripts") { NSWorkspace.shared.open(folder) }
+                            }
+                            Link("Open Web UI", destination: URL(string: "http://127.0.0.1:\(model.rpcPort)/transmission/web/")!)
+                        }
+                    }
+                    Section("On Grab") {
+                        Text("Choose the bundled script in each service’s Connect settings. The callback supplies exact titles and IDs even after imports leave the queue.")
+                        Button("Set Up Posters…") { model.preferences = .artwork }
                     }
                 }
-                LabeledContent("On Grab", value: "http://127.0.0.1:" + String(model.grabPort) + "/api/arr/grab")
-                HStack {
-                    Button("Show Scripts") {
-                        if let folder = Bundle.main.resourceURL?.appendingPathComponent("ArrScripts") { NSWorkspace.shared.open(folder) }
-                    }
-                    Link("Open Web UI", destination: URL(string: "http://127.0.0.1:\(model.rpcPort)/transmission/web/")!)
-                }
-            }
-            Button("Apply") {
-                model.applySettings(downloads: downloads, limit: limit, ratio: ratio, movies: movies, shows: shows, automatic: automatic)
-                dismiss()
-            }.disabled(!model.online || downloads.isEmpty || ratio < 0).keyboardShortcut(.defaultAction)
-        }.textSelection(.enabled).formStyle(.grouped).frame(width: 540, height: 650)
+            }.formStyle(.grouped)
+        }.frame(width: 540, height: 610)
         .onAppear {
             downloads = model.downloadPath
             limit = model.limit
