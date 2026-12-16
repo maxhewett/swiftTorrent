@@ -74,15 +74,33 @@ public struct Item: Identifiable, Equatable, Sendable {
     public let title: String
     public let year: Int?
     public let season: Int?
-    private let episode: Int?
-    // Only strip a release suffix when there is an unambiguous year or episode marker.
-    private static let release = try! NSRegularExpression(
-        pattern: #"(?i)^(.+?)[. _(-]+(?:s([0-9]{1,2})(?:e([0-9]{1,3}))?|((?:19|20)[0-9]{2}))(?:[. _)\-]|$)"#
+    public let episodes: [Int]
+    // Try season markers before years so a remake year doesn't hide the episode.
+    private static let show = try! NSRegularExpression(
+        pattern: #"(?i)^(.+?)(?:[. _(-]+((?:19|20)[0-9]{2})\)?)?[. _(-]+(?:s(?:eason[. _-]*)?([0-9]{1,2})((?:-?e[0-9]{1,3})*)|([0-9]{1,2})x([0-9]{2,3}))(?:[. _)\-]|$)"#
+    )
+    private static let film = try! NSRegularExpression(
+        pattern: #"^(.+?)[. _(-]+((?:19|20)[0-9]{2})(?:[. _)\-]|$)"#
     )
     public var episodeLabel: String? {
         guard let season else { return nil }
-        let numbers = grab?.episodes ?? episode.map { [$0] } ?? []
-        return String(format: "S%02d", season) + numbers.map { String(format: "E%02d", $0) }.joined()
+        return String(format: "S%02d", season) + episodes.map { String(format: "E%02d", $0) }.joined()
+    }
+
+    public var episodeTitle: String {
+        guard let first = episodes.first, season != nil else { return transfer.name }
+        let fallback = episodes.count == 1 ? "Episode \(first)" : "Episodes " + episodes.map(String.init).joined(separator: ", ")
+        guard let marker = episodeLabel, let range = transfer.name.range(of: marker, options: .caseInsensitive) else {
+            return transfer.name
+        }
+        var words = [String]()
+        for word in transfer.name[range.upperBound...].split(whereSeparator: { ". _-[]()".contains($0) }) {
+            let token = word.lowercased()
+            if ["480p", "576p", "720p", "1080p", "1080i", "2160p", "4k", "web", "webdl", "webrip",
+                "hdtv", "bluray", "remux", "h264", "h265", "x264", "x265", "hevc", "mkv", "mp4"].contains(token) { break }
+            words.append(String(word))
+        }
+        return words.isEmpty ? fallback : words.joined(separator: " ")
     }
 
     public var detail: String {
@@ -99,22 +117,28 @@ public struct Item: Identifiable, Equatable, Sendable {
         let path = URL(fileURLWithPath: transfer.downloadDir).lastPathComponent
         let given = transfer.labels.compactMap(LibraryKind.match).first ?? grab?.kind ?? LibraryKind.match(path)
         let name = transfer.name as NSString
-        if grab == nil, let hit = Self.release.firstMatch(in: transfer.name, range: NSRange(location: 0, length: name.length)) {
-            func number(_ group: Int) -> Int? {
-                let range = hit.range(at: group)
-                return range.location == NSNotFound ? nil : Int(name.substring(with: range))
+        let range = NSRange(location: 0, length: name.length)
+        let show = given == .movie ? nil : Self.show.firstMatch(in: transfer.name, range: range)
+        if let hit = show ?? Self.film.firstMatch(in: transfer.name, range: range) {
+            func field(_ group: Int) -> String {
+                let part = hit.range(at: group)
+                return part.location == NSNotFound ? "" : name.substring(with: part)
             }
-            title = name.substring(with: hit.range(at: 1)).replacingOccurrences(of: ".", with: " ")
+            title = grab?.title ?? field(1).replacingOccurrences(of: ".", with: " ")
                 .replacingOccurrences(of: "_", with: " ")
-            season = number(2)
-            episode = number(3)
-            year = number(4)
+            year = grab?.year ?? Int(field(2))
+            season = grab?.season ?? (show == nil ? nil : Int(field(3)) ?? Int(field(5)))
+            if let values = grab?.episodes, !values.isEmpty {
+                episodes = values
+            } else if show != nil {
+                episodes = (field(4) + field(6)).split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+            } else { episodes = [] }
             kind = given ?? (season == nil ? .movie : .tv)
         } else {
             title = grab?.title ?? transfer.name
             year = grab?.year
             season = grab?.season
-            episode = nil
+            episodes = grab?.episodes ?? []
             kind = given ?? .other
         }
     }

@@ -54,7 +54,8 @@ struct ModeSwitch: View {
 }
 
 struct PosterGallery: View {
-    let items: [Item]
+    let entries: [QueueEntry]
+    @Binding var expansion: Expansion
     @Bindable var model: ClientModel
     let remove: (Item) -> Void
     @MotionPreference private var reduceMotion
@@ -64,31 +65,30 @@ struct PosterGallery: View {
         GeometryReader { geo in
             let columns = max(2, Int((geo.size.width - 22) / 178))
             let width = max(1, floor((geo.size.width - 48 - CGFloat(columns - 1) * 20) / CGFloat(columns)))
+            let fullWidth = width * CGFloat(columns) + CGFloat(columns - 1) * 20
             ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 20), count: columns), spacing: 22) {
-                        ForEach(items) { item in
-                            GalleryTile(item: item, width: width, model: model, selected: model.selected == item.id)
-                                .equatable()
-                                .id(item.id)
-                                .onTapGesture {
-                                    focused = true
-                                    model.selected = item.id
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(0..<((entries.count + columns - 1) / columns), id: \.self) { row in
+                            let slice = entries.dropFirst(row * columns).prefix(columns)
+                            HStack(alignment: .top, spacing: 20) {
+                                ForEach(slice) { entry in
+                                    tile(entry, width: width, row: row, scroll: scroll)
                                 }
-                                .contextMenu { TransferMenu(item: item, model: model, remove: remove) }
+                            }.padding(.top, 16).padding(.bottom, 6).id(row)
+                            if let match = slice.first(where: { $0.id == expansion.series }),
+                               case .series(let show) = match {
+                                episodes(show, width: fullWidth)
+                                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
+                            }
                         }
                     }
-                    .padding(.horizontal, 22).padding(.vertical, 20)
+                    .frame(width: fullWidth, alignment: .leading).frame(maxWidth: .infinity).padding(.bottom, 20)
                 }
                 .focusable().focused($focused).focusEffectDisabled()
-                .onAppear {
-                    if let id = model.selected { scroll.scrollTo(id) }
-                }
-                .onChange(of: columns) {
-                    if let id = model.selected { scroll.scrollTo(id) }
-                }
+                .onAppear { reveal(columns, scroll: scroll) }
+                .onChange(of: columns) { reveal(columns, scroll: scroll) }
                 .onMoveCommand { direction in
-                    guard !items.isEmpty else { return }
                     let step: Int
                     switch direction {
                     case .up: step = -columns
@@ -97,14 +97,73 @@ struct PosterGallery: View {
                     case .right: step = 1
                     @unknown default: return
                     }
-                    let current = items.firstIndex { $0.id == model.selected }
-                    let index = min(items.count - 1, max(0, current.map { $0 + step } ?? 0))
-                    model.selected = items[index].id
-                    withAnimation(reduceMotion ? nil : .settle) { scroll.scrollTo(items[index].id) }
+                    guard !entries.isEmpty else { return }
+                    let index = min(entries.count - 1, max(0, indexOfSelection.map { $0 + step } ?? 0))
+                    switch entries[index] {
+                    case .transfer(let item): model.selected = item.id
+                    case .series(let series):
+                        model.selected = nil
+                        expansion.series = series.id
+                    }
+                    withAnimation(reduceMotion ? nil : .settle) { scroll.scrollTo(index / columns, anchor: .top) }
                 }
                 .onDeleteCommand { if let item = model.current { remove(item) } }
             }
         }
+    }
+
+    private var indexOfSelection: Int? {
+        if let selected = model.selected, let index = entries.firstIndex(where: { $0.id == selected }) { return index }
+        return entries.firstIndex { $0.id == expansion.series }
+    }
+
+    private func reveal(_ columns: Int, scroll: ScrollViewProxy) {
+        if let item = model.current, let series = item.seriesID, series == expansion.series {
+            scroll.scrollTo(item.id)
+        } else if let index = indexOfSelection {
+            scroll.scrollTo(index / columns, anchor: .top)
+        }
+    }
+
+    @ViewBuilder private func tile(_ entry: QueueEntry, width: CGFloat, row: Int, scroll: ScrollViewProxy) -> some View {
+        switch entry {
+        case .transfer(let item):
+            GalleryTile(item: item, width: width, model: model, selected: model.selected == item.id)
+                .equatable()
+                .onTapGesture {
+                    focused = true
+                    model.selected = item.id
+                }
+                .contextMenu { TransferMenu(item: item, model: model, remove: remove) }
+        case .series(let show):
+            SeriesHeader(series: show, model: model, expanded: expansion.series == show.id,
+                         width: width, gallery: true) {
+                focused = true
+                withAnimation(reduceMotion ? nil : .settle) {
+                    expansion.toggle(show.id, model: model)
+                    if expansion.series != nil { scroll.scrollTo(row, anchor: .top) }
+                }
+            }
+        }
+    }
+
+    private func episodes(_ show: Series, width: CGFloat) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(show.seasons) { season in
+                SeasonHeader(season: season, expansion: $expansion, model: model)
+                if !expansion.collapsed.contains(season.id) {
+                    ForEach(season.items) { item in
+                        EpisodeRow(item: item, model: model, width: width, remove: remove)
+                            .id(item.id).onTapGesture { model.selected = item.id }
+                        Divider()
+                    }
+                }
+            }
+        }
+        .frame(width: width)
+        .background(Color.ocean.opacity(0.035))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.09)))
     }
 }
 

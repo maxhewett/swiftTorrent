@@ -127,6 +127,15 @@ def profile(app, root, seed):
             time.sleep(0.1)
     else:
         raise RuntimeError("Isolated app did not start")
+    # Transmission can be ready before SwiftUI has started the On Grab listener.
+    for _ in range(100):
+        try:
+            with socket.create_connection(("127.0.0.1", 28180), timeout=1):
+                break
+        except ConnectionRefusedError:
+            time.sleep(0.1)
+    else:
+        raise RuntimeError("Isolated grab listener did not start")
     child = int(subprocess.check_output(["pgrep", "-P", str(app.pid), "-x", "transmission-daemon"]))
     pids = [app.pid, child]
     # Emulate *arr's legacy Transmission handshake as an independent client.
@@ -143,7 +152,11 @@ def profile(app, root, seed):
     count = seed.count
     for index in range(count):
         key = hashlib.sha1(f"fixture-{index}".encode()).hexdigest()
-        rpc("torrent_add", filename=f"magnet:?xt=urn:btih:{key}&dn=Example.{index}", paused=True,
+        # Match the mock Sonarr ID and distribute each show across multiple seasons.
+        title = f"Example.{index}"
+        if index % 2 == 0:
+            title = f"Example.{index % 6}.S{index // 60 + 1:02d}E{index // 6 % 10 + 1:02d}"
+        rpc("torrent_add", filename=f"magnet:?xt=urn:btih:{key}&dn={title}", paused=True,
             labels=["tv" if index % 2 == 0 else "movie"])
     print(f"Additional paused magnets: {count}", flush=True)
     # One private file with known SHA-1 piece hashes and no trackers.

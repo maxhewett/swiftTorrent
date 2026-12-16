@@ -3,19 +3,19 @@ import Security
 import TorrentKit
 
 // Keep the URL with its secret so editing a host never reuses another server's key.
-private actor ServerKeys {
+actor ServerKeys {
     struct Entry: Codable, Sendable {
         let address: String
         let key: String
     }
 
-    private func query(_ service: MediaService) -> [String: Any] {
+    private func query(_ service: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.maxhewett.swiftTorrent.next.posters",
-         kSecAttrAccount as String: service.rawValue]
+         kSecAttrAccount as String: service]
     }
 
-    func load(_ service: MediaService) throws -> Entry? {
+    func load(_ service: String) throws -> Entry? {
         var search = query(service)
         search[kSecReturnData as String] = true
         var value: CFTypeRef?
@@ -25,7 +25,7 @@ private actor ServerKeys {
         return try JSONDecoder().decode(Entry.self, from: data)
     }
 
-    func save(_ entry: Entry?, for service: MediaService) throws {
+    func save(_ entry: Entry?, for service: String) throws {
         let search = query(service)
         guard let entry else {
             let status = SecItemDelete(search as CFDictionary)
@@ -36,7 +36,7 @@ private actor ServerKeys {
         var status = SecItemUpdate(search as CFDictionary, value as CFDictionary)
         if status == errSecItemNotFound {
             var record = search
-            record[kSecAttrLabel as String] = "swiftTorrent • \(service.rawValue)"
+            record[kSecAttrLabel as String] = "swiftTorrent • \(service)"
             record[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
             record[kSecValueData as String] = value[kSecValueData as String]
             status = SecItemAdd(record as CFDictionary, nil)
@@ -82,7 +82,7 @@ final class Artwork {
         }
         for service in MediaService.allCases {
             do {
-                guard let saved = try await keys.load(service) else { continue }
+                guard let saved = try await keys.load(service.rawValue) else { continue }
                 let server = try MediaServer(service: service, address: saved.address, key: saved.key)
                 connections[service] = Connection(address: saved.address, store: PosterStore(server: server, root: root))
             } catch { issues[service] = error.localizedDescription }
@@ -94,7 +94,7 @@ final class Artwork {
         let server = try MediaServer(service: service, address: address, key: key)
         let store = PosterStore(server: server, root: root)
         let status = try await store.test()
-        try await keys.save(.init(address: address, key: key), for: service)
+        try await keys.save(.init(address: address, key: key), for: service.rawValue)
         connections[service] = Connection(address: address, store: store)
         issues[service] = nil
         return status
@@ -109,7 +109,7 @@ final class Artwork {
 
     func disconnect(_ service: MediaService) async throws {
         guard !isolated else { return }
-        try await keys.save(nil, for: service)
+        try await keys.save(nil, for: service.rawValue)
         connections[service] = nil
         issues[service] = nil
     }

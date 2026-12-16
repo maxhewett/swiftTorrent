@@ -53,9 +53,18 @@ struct Sidebar: View {
     @Binding var filter: TransferFilter
     @MotionPreference private var reduceMotion
     @Namespace private var highlight
+    @AppStorage("showTransferTypes") private var showTypes = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        GeometryReader { proxy in
+            content(height: proxy.size.height)
+        }
+        .frame(width: 198)
+        .background(scheme == .dark ? Color(white: 0.115) : Color(red: 0.949, green: 0.96, blue: 0.979))
+    }
+
+    private func content(height: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 AppMark(size: 36)
@@ -65,13 +74,16 @@ struct Sidebar: View {
                 .background(WindowDragGestureArea())
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    section("Transfers")
-                    categoryMenu.padding(.bottom, 9)
+                    section("Torrents")
                     ForEach(QueueActivity.allCases, id: \.self) { entry in link(entry) }
-                }.padding(.horizontal, 10).padding(.vertical, 16)
+                    categories.padding(.top, height > 580 ? 12 : 3)
+                    section("Usenet").padding(.top, height > 580 ? 18 : 6)
+                    sabLink
+                }.padding(.horizontal, 10).padding(.vertical, height > 580 ? 16 : 5)
             }
-            Spacer(minLength: 8)
-            Throughput(samples: model.samples)
+            if !model.showingSAB && (height >= 640 || !showTypes) {
+                Throughput(samples: model.samples, showGraph: height >= 700 || !showTypes)
+            }
             Divider().padding(.horizontal, 16)
             HStack(spacing: 7) {
                 Circle().fill(model.online ? Color.sea : .orange).frame(width: 7, height: 7)
@@ -80,8 +92,6 @@ struct Sidebar: View {
                 SettingsLink { Image(systemName: "gearshape").font(.title3) }.buttonStyle(.plain).help("Settings")
             }.padding(.horizontal, 17).frame(height: 48)
         }
-        .frame(width: 198)
-        .background(scheme == .dark ? Color(white: 0.115) : Color(red: 0.949, green: 0.96, blue: 0.979))
     }
 
     private func section(_ text: String) -> some View {
@@ -89,36 +99,77 @@ struct Sidebar: View {
             .foregroundStyle(.secondary).padding(.leading, 11).padding(.bottom, 6)
     }
 
-    private var categoryMenu: some View {
-        Menu {
-            Picker("Category", selection: $filter.category) {
-                Text("All Categories").tag(nil as LibraryKind?)
-                Divider()
-                ForEach(LibraryKind.allCases, id: \.self) { kind in
-                    Label(kind.title, systemImage: kind.symbol).tag(Optional(kind))
+    private var categories: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .settle) { showTypes.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(showTypes ? "Filter by type" : filter.category?.title ?? "Filter by type")
+                            .font(.callout.weight(.semibold))
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(showTypes ? 90 : 0))
+                        Spacer()
+                    }.foregroundStyle(.secondary).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                if filter.category != nil {
+                    Button("Clear") { filter.category = nil }
+                        .font(.caption).buttonStyle(.link).help("Show all types")
                 }
-            }.pickerStyle(.inline)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: filter.category?.symbol ?? "line.3.horizontal.decrease.circle")
-                Text(filter.category?.title ?? "All Categories").font(.callout.weight(.medium))
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium))
+            }.padding(.horizontal, 11).frame(height: 26)
+            if showTypes {
+                ForEach(LibraryKind.allCases, id: \.self) { kind in
+                    let selected = filter.category == kind
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                            model.showingSAB = false
+                            filter.category = selected ? nil : kind
+                        }
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: kind.symbol).frame(width: 19)
+                                .foregroundStyle(selected ? Color.blue : .secondary)
+                            Text(kind.title).fontWeight(selected ? .medium : .regular)
+                            Spacer()
+                            if selected {
+                                Image(systemName: "checkmark").font(.caption.bold())
+                            } else {
+                                Text("\(model.items.count { $0.kind == kind && filter.activity.matches($0) })")
+                                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                        }
+                        .foregroundStyle(selected ? Color.blue : .primary)
+                        .padding(.horizontal, 11).frame(height: 30)
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }
             }
-            .padding(.horizontal, 10).frame(height: 30)
-            .foregroundStyle(filter.category == nil ? Color.primary : Color.blue)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.82), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.11)))
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .padding(.horizontal, 5).help("Filter transfers by category")
+    }
+
+    private var sabLink: some View {
+        Button { model.showingSAB = true } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "arrow.down.square.fill").font(.system(size: 16)).foregroundStyle(.orange).frame(width: 19)
+                Text("SABnzbd").fontWeight(model.showingSAB ? .semibold : .regular)
+                Spacer()
+                if model.showingSAB, let queue = model.sab.snapshot {
+                    Text("\(queue.slots.count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 11).frame(height: 34)
+            .background(Color.orange.opacity(model.showingSAB ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(model.showingSAB ? .isSelected : [])
     }
 
     @ViewBuilder private func link(_ entry: QueueActivity) -> some View {
-        let selected = filter.activity == entry
+        let selected = !model.showingSAB && filter.activity == entry
         let count = model.items.count { filter.matchesCategory($0) && entry.matches($0) }
         if entry != .errors || count > 0 || selected {
             Button {
+                model.showingSAB = false
                 withAnimation(reduceMotion ? nil : .settle) { filter.activity = entry }
             } label: {
                 HStack(spacing: 9) {
@@ -144,10 +195,11 @@ struct Sidebar: View {
 
 private struct Throughput: View {
     let samples: [Bandwidth]
+    let showGraph: Bool
     var body: some View {
         let current = samples.last ?? Bandwidth()
         VStack(spacing: 8) {
-            if samples.contains(where: { $0 != Bandwidth() }) {
+            if showGraph && samples.contains(where: { $0 != Bandwidth() }) {
                 Canvas { context, size in
                     let peak = CGFloat(samples.map { max($0.down, $0.up) }.max() ?? 1)
                     func draw(_ key: KeyPath<Bandwidth, Int64>, color: Color) {

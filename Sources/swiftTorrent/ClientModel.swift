@@ -8,6 +8,8 @@ final class ClientModel {
     static let shared = ClientModel()
     private let isolated = CommandLine.arguments.contains("--isolated")
     let artwork = Artwork()
+    let sab = SABModel()
+    var showingSAB = false
     var preferences = Preferences.Page.transfers
     var rpcPort: Int { isolated ? 29091 : 19091 }
     var grabPort: UInt16 { isolated ? 28180 : 18180 }

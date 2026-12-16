@@ -32,7 +32,11 @@ public actor Library {
         if rows.count == lastItems.count && zip(rows, lastItems).allSatisfy({ $0 == $1.transfer }) {
             return lastItems
         }
-        lastItems = rows.map { Item($0, grab: index.grabs[$0.id]) }
+        // A single active download shouldn't reparse release names for every idle seed.
+        lastItems = rows.enumerated().map { position, transfer in
+            if position < lastItems.count, lastItems[position].transfer == transfer { return lastItems[position] }
+            return Item(transfer, grab: index.grabs[transfer.id])
+        }
         return lastItems
     }
 

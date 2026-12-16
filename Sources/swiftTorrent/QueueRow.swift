@@ -141,15 +141,25 @@ struct ProgressTrack: View {
     var onArtwork = false
     @MotionPreference private var reduceMotion
     var body: some View {
-        let progress = min(1, max(0, transfer.percentDone))
+        Meter(fraction: transfer.percentDone, color: transfer.tint, onArtwork: onArtwork)
+            .animation(reduceMotion ? nil : .settle, value: transfer.status)
+    }
+}
+
+struct Meter: View {
+    let fraction: Double
+    let color: Color
+    var onArtwork = false
+
+    var body: some View {
+        let progress = min(1, max(0, fraction))
         // Animate a change of state, never every progress sample. Scaling the fill
         // avoids relaying out the surrounding list or gallery on animation frames.
         Capsule().fill(onArtwork ? Color.white.opacity(0.28) : Color.primary.opacity(0.09))
             .frame(height: onArtwork ? 3 : 5)
             .overlay {
-                Capsule().fill((onArtwork ? Color.white : transfer.tint).gradient)
+                Capsule().fill((onArtwork ? Color.white : color).gradient)
                     .scaleEffect(x: progress, anchor: .leading)
-                    .animation(reduceMotion ? nil : .settle, value: transfer.status)
             }
     }
 }

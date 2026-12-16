@@ -19,7 +19,12 @@ import TorrentKit
         .defaultSize(width: 1160, height: 740)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Add Torrent…") { model.showingAdd = true }.keyboardShortcut("n")
+                if model.showingSAB {
+                    Button("Add NZB…") { model.sab.chooseFile() }.keyboardShortcut("n")
+                        .disabled(model.sab.base == nil || model.sab.busy)
+                } else {
+                    Button("Add Torrent…") { model.showingAdd = true }.keyboardShortcut("n")
+                }
             }
         }
         Settings { Preferences(model: model) }
@@ -32,6 +37,7 @@ struct QueueView: View {
     @MotionPreference private var reduceMotion
     @Environment(\.openSettings) private var openSettings
     @State private var filter = TransferFilter()
+    @State private var expansion = Expansion()
     @State private var removal: Item?
     @State private var inspect = true
     @State private var dropping = false
@@ -43,48 +49,62 @@ struct QueueView: View {
     }
 
     var body: some View {
-        let visible = rows
-        let selection = model.current
         HStack(spacing: 0) {
             Sidebar(model: model, filter: $filter)
             Divider()
-            VStack(spacing: 0) {
-                header
-                Divider()
-                HStack(spacing: 0) {
-                    if visible.isEmpty {
-                        empty
-                    } else {
-                        Group {
-                            if mode == .gallery {
-                                PosterGallery(items: visible, model: model, remove: { removal = $0 })
-                            } else {
-                                queue(visible)
-                            }
-                        }.animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: mode)
-                    }
-                    if inspect, let item = selection {
-                        Divider()
-                        Inspector(model: model, item: item, close: { inspect = false },
-                                  remove: { removal = item })
-                            .frame(width: 286).id(item.id)
-                            .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
-                    }
+            if model.showingSAB {
+                SABView(model: model, sab: model.sab)
+            } else {
+                transfers
+            }
+        }.background(Color(nsColor: .textBackgroundColor)).tint(.ocean)
+        .onChange(of: model.showingSAB) {
+            if model.showingSAB { model.showingFiles = false }
+        }
+        .sheet(isPresented: $model.showingAdd) { AddView(model: model) }
+        .alert("swiftTorrent", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("OK") { model.error = nil }
+        } message: { Text(model.error ?? "") }
+    }
+
+    private var transfers: some View {
+        let visible = rows
+        let entries = QueueEntry.grouped(visible)
+        let selection = model.current
+        return VStack(spacing: 0) {
+            header
+            Divider()
+            HStack(spacing: 0) {
+                if visible.isEmpty {
+                    empty
+                } else {
+                    Group {
+                        if mode == .gallery {
+                            PosterGallery(entries: entries, expansion: $expansion, model: model, remove: { removal = $0 })
+                        } else {
+                            queue(entries)
+                        }
+                    }.animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: mode)
                 }
-                .clipped()
-                .animation(reduceMotion ? nil : .settle, value: inspect && selection != nil)
-                if let message = model.message {
+                if inspect, let item = selection {
                     Divider()
-                    HStack {
-                        Text(message).lineLimit(2)
-                        Spacer()
-                        Button("Dismiss", systemImage: "xmark") { model.message = nil }.labelStyle(.iconOnly).buttonStyle(.plain)
-                    }.font(.callout).padding(10).background(.bar)
+                    Inspector(model: model, item: item, close: { inspect = false },
+                              remove: { removal = item })
+                        .frame(width: 286).id(item.id)
+                        .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            .clipped()
+            .animation(reduceMotion ? nil : .settle, value: inspect && selection != nil)
+            if let message = model.message {
+                Divider()
+                HStack {
+                    Text(message).lineLimit(2)
+                    Spacer()
+                    Button("Dismiss", systemImage: "xmark") { model.message = nil }.labelStyle(.iconOnly).buttonStyle(.plain)
+                }.font(.callout).padding(10).background(.bar)
+            }
         }
-        .background(Color(nsColor: .textBackgroundColor))
-        .tint(.ocean)
         .overlay {
             if dropping {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(Color.ocean, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
@@ -97,7 +117,11 @@ struct QueueView: View {
             return !torrents.isEmpty
         } isTargeted: { dropping = $0 }
         .onChange(of: visible.map(\.id)) { _, ids in
-            if let key = model.selected, !ids.contains(key) { model.selected = nil }
+            if let key = model.selected, !ids.contains(key) {
+                model.selected = nil
+            } else if let series = model.current?.seriesID, entries.contains(where: { $0.id == series }) {
+                expansion.series = series
+            }
         }
         .onChange(of: model.selected) {
             model.files = []
@@ -110,10 +134,6 @@ struct QueueView: View {
             presenting: removal) { item in
             Button("Remove Transfer", role: .destructive) { model.command(.remove, item: item) }
         } message: { item in Text(item.title) }
-        .sheet(isPresented: $model.showingAdd) { AddView(model: model) }
-        .alert("swiftTorrent", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-            Button("OK") { model.error = nil }
-        } message: { Text(model.error ?? "") }
     }
 
     private var header: some View {
@@ -163,19 +183,42 @@ struct QueueView: View {
         }.padding(.horizontal, 24).frame(height: 74).background(WindowDragGestureArea())
     }
 
-    private func queue(_ visible: [Item]) -> some View {
+    private func queue(_ entries: [QueueEntry]) -> some View {
         GeometryReader { proxy in
             let layout = Columns(width: proxy.size.width)
             VStack(spacing: 0) {
                 layout.header(order: $order)
                 Divider()
-                List(visible, selection: $model.selected) { item in
-                    QueueRow(item: item, columns: layout, selected: model.selected == item.id, model: model)
-                        .equatable()
-                        .tag(item.id)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets())
-                        .contextMenu { TransferMenu(item: item, model: model, remove: { removal = $0 }) }
+                List(selection: $model.selected) {
+                    ForEach(entries) { entry in
+                        switch entry {
+                        case .transfer(let item):
+                            QueueRow(item: item, columns: layout, selected: model.selected == item.id, model: model)
+                                .equatable().tag(item.id)
+                                .contextMenu { TransferMenu(item: item, model: model, remove: { removal = $0 }) }
+                        case .series(let show):
+                            SeriesHeader(series: show, model: model, expanded: expansion.series == show.id,
+                                         width: layout.width, gallery: false) {
+                                withAnimation(reduceMotion ? nil : .settle) {
+                                    expansion.toggle(show.id, model: model)
+                                }
+                            }.selectionDisabled()
+                            if expansion.series == show.id {
+                                ForEach(show.seasons) { season in
+                                    SeasonHeader(season: season, expansion: $expansion, model: model)
+                                        .selectionDisabled()
+                                    if !expansion.collapsed.contains(season.id) {
+                                        ForEach(season.items) { item in
+                                            EpisodeRow(item: item, model: model, width: layout.width, remove: { removal = $0 })
+                                                .tag(item.id)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets())
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
                 .onDeleteCommand { removal = model.current }
