@@ -140,3 +140,57 @@ private struct Sandbox {
     }
     #expect(!FileManager.default.fileExists(atPath: episode.destination.path))
 }
+
+@Test func reviewQueueAdvancesWithinEachListAndStopsAtTheEnd() async throws {
+    let box = try Sandbox(["Downloads/Waves.S01E01.mkv", "Downloads/City.Lights.1931.mkv",
+                           "Movies/One.Day.2019/Film.mp4", "TV/Waves/S03/03.mkv"])
+    defer { box.clean() }
+    let rows = try await FolderAudit().scan(box.roots, protected: []).proposals
+    var queue = ReviewQueue()
+    queue.refresh(rows)
+    #expect(queue.total == 4)
+    #expect(queue.pending.map(\.action) == [.copy, .copy, .rename, .rename])
+    let ordered = queue.pending
+    queue.review(ordered[3])
+    queue.postpone(ordered[3])
+    #expect(queue.current == ordered.first)
+    queue.postpone(ordered[0])
+    #expect(queue.current == ordered[1])
+    queue.complete(ordered[0], as: .copied)
+    #expect(queue.done.isEmpty)
+    queue.complete(ordered[1], as: .kept)
+    #expect(queue.current == ordered[2])
+    queue.complete(ordered[2], as: .renamed)
+    #expect(queue.current == nil && queue.pending.isEmpty)
+    #expect(queue.done.map(\.outcome) == [.kept, .renamed])
+    queue.show(.later)
+    #expect(queue.remaining == [ordered[0], ordered[3]])
+    queue.review(ordered[0])
+    queue.complete(ordered[0], as: .copied)
+    #expect(queue.current == ordered[3])
+    queue.show(.done)
+    #expect(queue.current == nil && queue.total == 4)
+    #expect(FileManager.default.fileExists(atPath: ordered[3].source.path))
+}
+
+@Test func rescanRetainsOnlyUnchangedDeferrals() async throws {
+    let box = try Sandbox(["Downloads/Waves.S01E01.mkv", "Downloads/City.Lights.1931.mkv", "TV/Waves/S03/03.mkv"])
+    defer { box.clean() }
+    let audit = FolderAudit()
+    var queue = ReviewQueue()
+    queue.refresh(try await audit.scan(box.roots, protected: []).proposals)
+    let ordered = queue.pending
+    try #require(ordered.count == 3)
+    queue.postpone(ordered[0])
+    queue.postpone(ordered[1])
+    queue.review(ordered[2])
+    queue.complete(ordered[2], as: .skipped)
+    try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-7200)],
+                                          ofItemAtPath: ordered[1].source.path)
+    queue.refresh(try await audit.scan(box.roots, protected: []).proposals)
+    #expect(queue.later == [ordered[0]])
+    #expect(queue.done.isEmpty && queue.pending.count == 2)
+    queue.review(ordered[1])
+    #expect(queue.current == nil)
+    #expect(queue.pending.first?.source == ordered[1].source)
+}

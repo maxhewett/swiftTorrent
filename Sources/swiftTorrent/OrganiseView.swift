@@ -6,7 +6,7 @@ import TorrentKit
 @MainActor @Observable
 final class AuditModel {
     var automatic = UserDefaults.standard.bool(forKey: "scheduledFolderChecks")
-    private(set) var proposals = [FolderAudit.Proposal]()
+    var queue = ReviewQueue()
     private(set) var checked: Date?
     private(set) var failed = false
     private(set) var roots: FolderAudit.Roots?
@@ -29,7 +29,9 @@ final class AuditModel {
         guard automatic else { return }
         timer = Task(priority: .utility) {
             while !Task.isCancelled {
-                if checked?.timeIntervalSinceNow ?? -.infinity < -21599 { scan(model) }
+                if checked?.timeIntervalSinceNow ?? -.infinity < -21599, !model.showOrganiser || queue.current == nil {
+                    scan(model)
+                }
                 do { try await Task.sleep(for: .seconds(21600)) } catch { return }
             }
         }
@@ -48,7 +50,8 @@ final class AuditModel {
             do {
                 let report = try await FolderAudit().scan(config, protected: paths)
                 guard !Task.isCancelled, config == model.auditRoots else { return }
-                proposals = report.proposals
+                if roots != config { queue = ReviewQueue() }
+                queue.refresh(report.proposals)
                 checked = Date()
                 roots = config
                 warnings = report.warnings
@@ -56,25 +59,20 @@ final class AuditModel {
             } catch {
                 guard !Task.isCancelled else { return }
                 failed = true
-                proposals = []
+                queue = ReviewQueue()
                 warnings = [error.localizedDescription]
             }
         }
     }
 
-    func skip(_ row: FolderAudit.Proposal) {
-        proposals.removeAll { $0.id == row.id }
-        notice = "Skipped until the next scan"
-    }
-
     func apply(_ review: FolderAudit.Review, model: ClientModel) {
-        guard !busy, let roots else { return }
+        guard !busy, let roots, roots == model.auditRoots, queue.current == review.proposal else { return }
         applying = true
         work = Task(priority: .utility) {
             defer { applying = false }
             do {
                 try await model.approve(review, roots: roots)
-                proposals.removeAll { $0.id == review.proposal.id }
+                queue.complete(review.proposal, as: review.duplicates ? .trashed : review.plan == nil ? .renamed : .copied)
                 notice = review.duplicates ? "Verified originals moved to the Trash" :
                     review.plan == nil ? "Renamed \(review.proposal.destination.lastPathComponent)" : "Copied media · Originals kept"
             } catch { model.error = error.localizedDescription }
@@ -86,7 +84,6 @@ struct OrganiseView: View {
     let model: ClientModel
     @Environment(\.openSettings) private var openSettings
     @MotionPreference private var reduceMotion
-    @State private var selection: String?
     @State private var review: FolderAudit.Review?
     @State private var issue: String?
     @State private var manual = false
@@ -101,38 +98,31 @@ struct OrganiseView: View {
 
     private var current: FolderAudit.Proposal? {
         guard audit.roots == model.auditRoots else { return nil }
-        return audit.proposals.first { $0.id == selection }
+        return audit.queue.current
     }
 
     private var hasResults: Bool {
-        audit.roots == model.auditRoots && !audit.failed && !audit.proposals.isEmpty
+        audit.roots == model.auditRoots && !audit.failed && audit.queue.total > 0
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            if hasResults {
-                HStack(spacing: 0) {
-                    inbox
-                    Divider()
-                    detail
-                }
+            if let row = current {
+                detail(row)
             } else {
-                start
+                if hasResults { worklist } else { start }
+                Divider()
+                footer
             }
-            Divider()
-            footer
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: current?.id)
         .sheet(isPresented: $manual) { FolderReview(model: model) }
-        .onChange(of: audit.proposals, initial: true) {
-            if current == nil {
-                selection = audit.proposals.first(where: { $0.action == .copy })?.id ?? audit.proposals.first?.id
-            }
-        }
         .task(id: PreviewKey(checked: audit.checked, row: current)) {
             review = nil
             issue = nil
+            confirmation = nil
             guard let row = current else { return }
             do {
                 let value = try await FolderAudit().preview(row, protected: model.protectedLocations(model.items.map(\.transfer)))
@@ -157,27 +147,42 @@ struct OrganiseView: View {
 
     private var header: some View {
         HStack(spacing: 16) {
-            Text("Organise").font(.system(size: 22, weight: .bold))
-            Spacer()
-            if hasResults {
-                Button("Scan Again", systemImage: "arrow.clockwise") { audit.scan(model) }
-                    .disabled(audit.busy || !model.online)
+            if let row = current {
+                Button("Worklist", systemImage: "chevron.left") { audit.queue.show(audit.queue.stage) }
+                    .foregroundStyle(Color.oceanInk).fontWeight(.semibold)
+                    .disabled(audit.busy).keyboardShortcut(.cancelAction)
+                Divider().frame(height: 18)
+                Text(row.displayName).font(.headline).lineLimit(1).truncationMode(.middle)
+                    .help(row.source.path)
+                Spacer(minLength: 0)
+                progress.fixedSize()
+            } else {
+                listHeader
             }
-            if configured {
-                Button("Review Folder…", systemImage: "folder.badge.plus") { manual = true }
-                    .disabled(!model.online || audit.busy)
-            }
-            Menu {
-                Button("Choose Folders…", action: folders)
-                Button("Seeding & Cleanup…") { model.preferences = .cleanup; openSettings() }
-                Divider()
-                Button("Copy Completed Torrents") { model.organizeCompleted() }
-                    .disabled(!configured || !model.online || model.processingMedia || audit.busy)
-                Text(model.autoCopy ? "Copy on completion is on" : "Copy on completion is off")
-            } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Folders, cleanup and completed torrents").accessibilityLabel("Organise options")
         }.buttonStyle(.plain).padding(.horizontal, 24).frame(height: 74).background(WindowDragGestureArea())
+    }
+
+    @ViewBuilder private var listHeader: some View {
+        Text("Organise").font(.system(size: 22, weight: .bold))
+        Spacer()
+        if hasResults {
+            Button("Scan Again", systemImage: "arrow.clockwise") { audit.scan(model) }
+                .disabled(audit.busy || !model.online)
+        }
+        if configured {
+            Button("Review Folder…", systemImage: "folder.badge.plus") { manual = true }
+                .disabled(!model.online || audit.busy)
+        }
+        Menu {
+            Button("Choose Folders…", action: folders)
+            Button("Seeding & Cleanup…") { model.preferences = .cleanup; openSettings() }
+            Divider()
+            Button("Copy Completed Torrents") { model.organizeCompleted() }
+                .disabled(!configured || !model.online || model.processingMedia || audit.busy)
+            Text(model.autoCopy ? "Copy on completion is on" : "Copy on completion is off")
+        } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Folders, cleanup and completed torrents").accessibilityLabel("Organise options")
     }
 
     private var start: some View {
@@ -196,7 +201,7 @@ struct OrganiseView: View {
                     .font(.title2.bold())
                 Text(!configured ? "Choose a Movies or TV Shows folder so swiftTorrent knows where to copy finished downloads." :
                         problem ? audit.warnings.first ?? "" :
-                        checked ? "Scan again to include new downloads and skipped suggestions." :
+                        checked ? "Scan again when you have more downloads to review." :
                         "Look for finished downloads and folder names to tidy up. You approve each change.")
                     .frame(maxWidth: 380).foregroundStyle(Color.supporting).multilineTextAlignment(.center)
                     .textSelection(.enabled)
@@ -209,94 +214,160 @@ struct OrganiseView: View {
         }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var inbox: some View {
-        let downloads = audit.proposals.filter { $0.action == .copy }
-        let renames = audit.proposals.filter { $0.action == .rename }
-        return ScrollViewReader { scroll in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 3) {
-                    ForEach([FolderAudit.Proposal.Action.copy, .rename], id: \.self) { action in
-                        let rows = action == .copy ? downloads : renames
-                        if !rows.isEmpty {
-                            HStack {
-                                Text(action == .copy ? "Check downloads" : "Rename folders")
-                                Spacer()
-                                Text("\(rows.count)").monospacedDigit()
-                            }.font(.callout.bold()).foregroundStyle(Color.supporting)
-                                .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 6)
-                            ForEach(rows) { row in
-                                Button { selection = row.id } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: row.kind.symbol).font(.system(size: 16))
-                                            .foregroundStyle(selection == row.id ? Color.oceanInk : .supporting).frame(width: 21)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(row.displayName).fontWeight(.semibold)
-                                            Text(row.subtitle).font(.callout).foregroundStyle(Color.supporting)
-                                        }.lineLimit(1).truncationMode(.middle)
-                                        Spacer(minLength: 0)
-                                    }.padding(11).background(selection == row.id ? Color.queueHighlight : .clear,
-                                        in: RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
-                                }.buttonStyle(.plain).help(row.source.path)
-                                    .accessibilityAddTraits(selection == row.id ? .isSelected : [])
-                                    .id(row.id)
+    private var progress: some View {
+        let queue = audit.queue
+        return HStack(spacing: 12) {
+            Text("\(queue.done.count) of \(queue.total) done")
+                .font(.callout.weight(.medium)).monospacedDigit().foregroundStyle(Color.supporting)
+            ProgressView(value: Double(queue.done.count), total: Double(max(queue.total, 1)))
+                .frame(width: 116).tint(.sea)
+                .animation(reduceMotion ? nil : .settle, value: queue.done.count)
+        }
+    }
+
+    private var worklist: some View {
+        let queue = audit.queue
+        return VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                ChoiceStrip(selection: Binding(get: { audit.queue.stage }, set: { audit.queue.show($0) }), options: [
+                    .init(.pending, "To review  \(queue.pending.count)", "tray"),
+                    .init(.later, "Later  \(queue.later.count)", "clock"),
+                    .init(.done, "Done  \(queue.done.count)", "checkmark.circle")
+                ]).frame(maxWidth: 398)
+                Spacer(minLength: 0)
+                if audit.scanning {
+                    ProgressView().controlSize(.small)
+                    Text("Scanning…")
+                } else if let first = queue.remaining.first {
+                    Button("Review Next", systemImage: "arrow.right") { audit.queue.review(first) }
+                        .controlSize(.large).buttonStyle(.borderedProminent).tint(.actionFill)
+                }
+            }.padding(.horizontal, 24).padding(.vertical, 18)
+            if queue.stage == .done && !queue.done.isEmpty {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        section("Completed this scan")
+                        ForEach(queue.done) { receipt in
+                            workRow(receipt.proposal, outcome: receipt.outcome)
+                        }
+                    }
+                }
+            } else if !queue.remaining.isEmpty {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach([FolderAudit.Proposal.Action.copy, .rename], id: \.self) { action in
+                            let rows = queue.remaining.filter { $0.action == action }
+                            if !rows.isEmpty {
+                                section(action == .copy ? "Check downloads" : "Rename folders")
+                                ForEach(rows) { row in workRow(row) }
                             }
                         }
-                    }
-                }.padding(.horizontal, 10).padding(.bottom, 15)
+                    }.padding(.bottom, 16)
+                }.id(queue.stage)
+            } else {
+                emptyStage
             }
-            .focusable().focusEffectDisabled()
-            .onMoveCommand { direction in
-                guard !audit.busy, direction == .up || direction == .down else { return }
-                let rows = downloads + renames
-                guard let index = rows.firstIndex(where: { $0.id == selection }) else { return }
-                let next = index + (direction == .up ? -1 : 1)
-                if rows.indices.contains(next) { selection = rows[next].id }
-            }
-            .onChange(of: selection) {
-                if let selection { scroll.scrollTo(selection) }
-            }
-        }.frame(minWidth: 210, idealWidth: 245, maxWidth: 275)
-            .background(.primary.opacity(0.022)).disabled(audit.busy)
+        }.disabled(audit.busy)
     }
 
-    private var detail: some View {
-        VStack(spacing: 0) {
-            if let row = current {
-                if let review, review.proposal == row {
-                    ChangePreview(review: review)
-                        .id(row.id)
-                        .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(x: 10)))
-                    Divider()
+    private func section(_ name: String) -> some View {
+        Text(name).font(.headline).foregroundStyle(Color.supporting)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24).padding(.vertical, 10).background(.primary.opacity(0.035))
+    }
+
+    private func workRow(_ row: FolderAudit.Proposal, outcome: ReviewQueue.Outcome? = nil) -> some View {
+        HStack(spacing: 16) {
+            if let outcome {
+                item(row)
+                Label(outcome.label, systemImage: outcome == .skipped ? "forward.end" : "checkmark.circle.fill")
+                    .fontWeight(.medium).foregroundStyle(outcome == .skipped ? Color.supporting : .sea)
+            } else {
+                Button { audit.queue.review(row) } label: {
                     HStack(spacing: 12) {
-                        if audit.busy {
-                            ProgressView().controlSize(.small)
-                            Text(audit.scanning ? "Scanning…" : review.duplicates ? "Comparing files…" :
-                                    review.plan == nil ? "Renaming…" : "Copying files…")
-                        } else {
-                            Button(review.duplicates ? "Keep Both" : "Skip") { audit.skip(row) }
-                                .help("Hide until the next scan")
-                        }
-                        Spacer()
-                        Button(review.duplicates ? "Verify & Move to Trash…" : row.action == .copy ? "Copy to \(row.kind.title)" : "Rename Folder") {
-                            if review.duplicates { confirmation = review }
-                            else { audit.apply(review, model: model) }
-                        }.buttonStyle(.borderedProminent).tint(review.duplicates ? Color(nsColor: .systemRed) : .actionFill)
-                            .disabled(audit.busy || !model.online)
-                    }.controlSize(.large).padding(.horizontal, 22).frame(height: 68)
-                } else if let issue {
-                    ContentUnavailableView {
-                        Label("Can’t review this item", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(issue)
-                    } actions: {
-                        Button("Skip") { audit.skip(row) }.disabled(audit.busy)
-                    }
-                } else { ProgressView() }
+                        item(row)
+                        Text("Review").foregroundStyle(Color.oceanInk).fontWeight(.medium)
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.oceanInk)
+                    }.frame(minHeight: 68).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }.frame(minHeight: 68).padding(.horizontal, 24)
+            .modifier(RowSurface(selected: false))
+            .overlay(alignment: .bottom) { Divider().padding(.leading, 72) }
+    }
+
+    private func item(_ row: FolderAudit.Proposal) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: row.kind.symbol).font(.system(size: 20, weight: .medium))
+                .frame(width: 34).foregroundStyle(Color.oceanInk)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(row.displayName).font(.system(size: 14, weight: .semibold))
+                Text(row.subtitle).font(.callout).foregroundStyle(Color.supporting)
+            }.lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+        }.help(row.source.path)
+    }
+
+    private var emptyStage: some View {
+        let queue = audit.queue
+        return VStack(spacing: 12) {
+            if queue.stage == .pending || (queue.stage == .later && queue.total == queue.done.count) {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 42)).foregroundStyle(Color.sea)
+                Text(queue.later.isEmpty ? "All done" : "You’re caught up").font(.title2.bold())
+                if !queue.later.isEmpty {
+                    Button("Show Saved Items (\(queue.later.count))") { audit.queue.show(.later) }
+                } else {
+                    Button("View Decisions") { audit.queue.show(.done) }
+                }
+            } else if queue.stage == .later {
+                Label("Nothing saved for later", systemImage: "clock").font(.title3.bold())
+                Text("Choose Later while reviewing an item to set it aside.").foregroundStyle(Color.supporting)
+            } else {
+                Label("Nothing completed yet", systemImage: "checkmark.circle").font(.title3.bold())
+                Text("Your decisions from this scan will appear here.").foregroundStyle(Color.supporting)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.19), value: review?.proposal.id)
     }
 
+    private func detail(_ row: FolderAudit.Proposal) -> some View {
+        VStack(spacing: 0) {
+            Group {
+                if let review, review.proposal == row {
+                    ChangePreview(review: review)
+                } else if let issue {
+                    ContentUnavailableView("Can’t review this item", systemImage: "exclamationmark.triangle",
+                                           description: Text(issue))
+                } else { ProgressView() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .id(row.id)
+            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(x: 12)))
+            Divider()
+            HStack(spacing: 12) {
+                if audit.busy {
+                    ProgressView().controlSize(.small)
+                    Text(audit.scanning ? "Scanning…" : review?.duplicates == true ? "Comparing files…" :
+                            row.action == .rename ? "Renaming…" : "Copying files…")
+                } else if audit.queue.stage == .pending {
+                    Button("Later", systemImage: "clock") { audit.queue.postpone(row) }
+                        .help("Set aside and review the next item")
+                }
+                Spacer()
+                if let review, review.proposal == row {
+                    Button(review.duplicates ? "Keep Both" : "Skip") {
+                        audit.queue.complete(row, as: review.duplicates ? .kept : .skipped)
+                    }.help("Leave the files untouched until the next scan")
+                    Button(review.duplicates ? "Verify & Move to Trash…" : row.action == .copy ? "Copy to \(row.kind.title)" : "Rename Folder") {
+                        if review.duplicates { confirmation = review }
+                        else { audit.apply(review, model: model) }
+                    }.buttonStyle(.borderedProminent).tint(review.duplicates ? Color(nsColor: .systemRed) : .actionFill)
+                        .disabled(!model.online)
+                } else if issue != nil {
+                    Button("Skip") { audit.queue.complete(row, as: .skipped) }
+                }
+            }.controlSize(.large).padding(.horizontal, 24).frame(height: 68).disabled(audit.busy)
+        }
+    }
     private var footer: some View {
         @Bindable var state = audit
         return HStack(spacing: 12) {
@@ -316,6 +387,18 @@ struct OrganiseView: View {
                     }
             }
         }.font(.callout).foregroundStyle(Color.supporting).padding(.horizontal, 20).frame(height: 48)
+    }
+}
+
+private extension ReviewQueue.Outcome {
+    var label: String {
+        switch self {
+        case .copied: "Copied"
+        case .renamed: "Renamed"
+        case .kept: "Kept both"
+        case .trashed: "Moved to Trash"
+        case .skipped: "Skipped"
+        }
     }
 }
 
@@ -370,10 +453,10 @@ private struct ChangePreview: View {
                         .frame(width: 32, height: 78).accessibilityHidden(true)
                     location(destination, title: row.action == .rename ? "New name" : row.kind.title,
                              folder: true, symbol: row.action == .rename ? "pencil" : row.kind.symbol)
-                }.padding(.vertical, 22)
+                }.frame(maxWidth: 680).padding(.vertical, 22)
                 Text(explanation).foregroundStyle(Color.supporting).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 400)
-                Divider().padding(.top, 20).padding(.bottom, 13)
+                Divider().frame(maxWidth: 520).padding(.top, 20).padding(.bottom, 13)
                 DisclosureGroup(review.plan == nil ? "Full folder paths" : "Files and locations", isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 12) {
                         fullPath(row.source, title: review.duplicates ? "Download copy" : "From")
@@ -390,8 +473,9 @@ private struct ChangePreview: View {
                         }
                     }.font(.callout).padding(.top, 12).frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxWidth: 520)
-            }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 24)
+            }.frame(maxWidth: .infinity).padding(24)
         }
+        .defaultScrollAnchor(.center, for: .alignment)
     }
 
     private func location(_ url: URL, title: String, folder: Bool, symbol: String) -> some View {

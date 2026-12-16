@@ -48,7 +48,7 @@ struct SABSetup: View {
                 }
                 Text("Include any URL prefix. Use HTTPS outside a trusted network.").font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("Jobs appear in All Transfers. Use Filter to show Usenet jobs. The SABnzbd menu in the sidebar controls the whole queue.")
+                Text("Jobs appear in All Transfers. Use Filter to show Usenet jobs or manage the SABnzbd queue.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let message = error ?? sab.problem {
@@ -91,17 +91,9 @@ struct ServerMenu: View {
             }
             Button("Server Settings…") { model.preferences = .sab; openSettings() }
         } label: {
-            HStack(spacing: 7) {
-                Image(systemName: sab.problem != nil ? "exclamationmark.icloud.fill" :
-                        sab.snapshot?.paused == true ? "icloud.slash" : "cloud.fill")
-                    .foregroundStyle(sab.problem != nil || sab.snapshot?.paused == true ? Color.orange : .sea)
-                Text(sab.snapshot?.paused == true ? "Usenet paused" : "SABnzbd")
-                Spacer()
-                Image(systemName: "chevron.down").font(.caption)
-            }.font(.callout).foregroundStyle(Color.supporting).contentShape(Rectangle())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .help(sab.problem ?? "Manage the Usenet queue")
-        .accessibilityLabel("Manage SABnzbd")
+            Label("SABnzbd Queue", systemImage: sab.problem != nil ? "exclamationmark.icloud" :
+                    sab.snapshot?.paused == true ? "pause.circle" : "cloud")
+        }
     }
 }
 

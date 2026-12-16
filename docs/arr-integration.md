@@ -40,7 +40,7 @@ Keep SABnzbd configured as a download client in Sonarr or Radarr. In swiftTorren
 
 swiftTorrent joins SABnzbd job IDs to the download IDs returned by [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/Sonarr.Api.V3/Queue/QueueController.cs) and [Radarr](https://github.com/Radarr/Radarr/blob/develop/src/Radarr.Api.V3/Queue/QueueController.cs). It requests series and episode details or movie details with the queue page. One cached lookup per service supplies both transfer metadata and poster matches. If the download appears before the metadata, swiftTorrent retries twice at roughly one-minute intervals while the window is visible. On Grab callbacks take precedence and survive a restart.
 
-Episodes with the same series ID share a poster across both sources. SABnzbd controls run on the connected server. Choose **Filter** in Transfers to filter by source. Use the **SABnzbd** sidebar menu to pause or resume the Usenet queue. If multiple jobs are downloading, the sidebar includes their combined speed and the app leaves individual Usenet rates unspecified.
+Episodes with the same series ID share a poster across both sources. SABnzbd controls run on the connected server. Choose **Filter** in Transfers to filter by source. Use **Filter → SABnzbd Queue** to pause or resume the Usenet queue. If multiple jobs are downloading, the sidebar includes their combined speed and the app leaves individual Usenet rates unspecified.
 
 ## Optional On Grab metadata
 

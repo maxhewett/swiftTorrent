@@ -115,7 +115,8 @@ struct Preferences: View {
                         Text(version)
                             .font(.caption).foregroundStyle(Color.supporting)
                     }
-                }.padding(.leading, 5).padding(.top, 16).padding(.bottom, 20)
+                }.padding(.leading, 5).padding(.top, 46).padding(.bottom, 10)
+                    .background(WindowDragGestureArea())
                 groupTitle("General")
                 pageLink(.transfers)
                 pageLink(.folders)
@@ -139,7 +140,8 @@ struct Preferences: View {
                 HStack {
                     Text(model.preferences.rawValue).font(.system(size: 23, weight: .bold))
                     Spacer()
-                }.padding(.horizontal, 28).padding(.top, 25).padding(.bottom, 15)
+                }.padding(.horizontal, 28).frame(height: 74)
+                    .background(WindowDragGestureArea())
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         switch model.preferences {
@@ -174,7 +176,6 @@ struct Preferences: View {
                 }
             }
         }
-        .frame(width: 766, height: 554)
         .background(Color.panel)
         .tint(.ocean)
         .onAppear { reload() }

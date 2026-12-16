@@ -38,6 +38,7 @@ struct PosterGallery: View {
     @MotionPreference private var reduceMotion
     @FocusState private var focused: Bool
 
+    @AppStorage("galleryPitch") private var pitch = 184.0
     @State private var returnID: String?
     @Namespace private var posterFlight
 
@@ -48,22 +49,25 @@ struct PosterGallery: View {
 
     var body: some View {
         GeometryReader { geo in
-            let columns = max(2, Int((geo.size.width - 22) / 178))
-            let width = max(1, floor((geo.size.width - 48 - CGFloat(columns - 1) * 20) / CGFloat(columns)))
+            let zoom = GalleryLayout(size: geo.size, pitch: pitch)
             if let show = openShow {
                 detail(show, width: geo.size.width)
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(x: 52)))
             } else {
-                grid(columns: columns, width: width)
-                    .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.94)))
+                VStack(spacing: 0) {
+                    grid(columns: zoom.columns, width: zoom.cover, gap: zoom.gap)
+                    Divider()
+                    GalleryZoom(layout: zoom, pitch: $pitch)
+                }
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.94)))
             }
         }.clipped()
     }
 
-    private func grid(columns: Int, width: CGFloat) -> some View {
+    private func grid(columns: Int, width: CGFloat, gap: CGFloat) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 20), count: columns), spacing: 26) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: gap), count: columns), spacing: 26) {
                     ForEach(entries) { entry in tile(entry, width: width).id(entry.id) }
                 }.padding(.vertical, 24)
             }
@@ -73,7 +77,7 @@ struct PosterGallery: View {
                 if returnID != nil { focused = true }
             }
             .onChange(of: columns) {
-                if let key = model.selected { scroll.scrollTo(key, anchor: .center) }
+                if let key = model.selected ?? returnID { scroll.scrollTo(key, anchor: .center) }
             }
             .onMoveCommand { direction in
                 let step: Int
@@ -223,7 +227,7 @@ private struct GalleryTile: View, Equatable {
                                 transfer.status == 4 ? .cyan : .white.opacity(0.8)).frame(width: 6, height: 6)
                             Text(transfer.error == 0 ? transfer.state : "Attention").lineLimit(1)
                             Spacer(minLength: 0)
-                            if !transfer.complete {
+                            if !transfer.complete && width > 137 {
                                 Text(transfer.percentDone, format: .percent.precision(.fractionLength(0)))
                             }
                         }.font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
@@ -266,7 +270,9 @@ private struct GalleryTile: View, Equatable {
                 HStack(spacing: 5) {
                     SourceMark(transfer)
                     Spacer(minLength: 0)
-                    if transfer.rateDownload > 0 {
+                    if width <= 137 {
+                        if !transfer.complete { Text(transfer.percentDone, format: .percent.precision(.fractionLength(0))) }
+                    } else if transfer.rateDownload > 0 {
                         Text(rate(transfer.rateDownload)).foregroundStyle(Color.oceanInk)
                     } else if transfer.rateUpload > 0 {
                         Text("↑ " + rate(transfer.rateUpload)).foregroundStyle(Color.sea)
@@ -316,5 +322,57 @@ struct TransferMenu: View {
         }
         Divider()
         Button("Remove Transfer…") { remove(item) }.disabled(!model.canControl(item))
+    }
+}
+
+/// Remember the preferred width, so opening the inspector takes away columns
+/// instead of squeezing every cover. Each slider step changes a whole column.
+private struct GalleryLayout {
+    let available: CGFloat
+    let columns: Int
+    let range: ClosedRange<Int>
+    let gap: CGFloat
+    let cover: CGFloat
+
+    init(size: CGSize, pitch: Double) {
+        available = max(1, size.width - 24)
+        // Leave room for the footer, title, metadata and space above and below the artwork.
+        let tallest = max(105, floor((size.height - 144) / 1.5))
+        let minimum = max(1, Int((available / min(295, tallest + 20)).rounded()))
+        let maximum = max(minimum + 1, Int(available / 118))
+        range = minimum...maximum
+        columns = min(maximum, max(minimum, Int((available / max(1, pitch)).rounded())))
+        gap = available / CGFloat(columns) < 155 ? 13 : 20
+        cover = min(tallest, max(1, floor(available / CGFloat(columns) - gap)))
+    }
+}
+
+private struct GalleryZoom: View {
+    let layout: GalleryLayout
+    @Binding var pitch: Double
+
+    private func resize(_ columns: Int) {
+        guard layout.range.contains(columns) else { return }
+        pitch = layout.available / Double(columns)
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Text("\(layout.columns) per row").monospacedDigit().font(.callout).foregroundStyle(Color.supporting)
+            Spacer(minLength: 8)
+            Button("Smaller covers", systemImage: "minus") { resize(layout.columns + 1) }
+                .disabled(layout.columns == layout.range.upperBound).help("Smaller covers")
+                .keyboardShortcut("-")
+            Slider(value: Binding(get: { -Double(layout.columns) }, set: { resize(Int(-$0.rounded())) }),
+                   in: -Double(layout.range.upperBound)...(-Double(layout.range.lowerBound)), step: 1)
+                .controlSize(.small).frame(width: 128)
+                .accessibilityLabel("Cover size").accessibilityValue("\(layout.columns) per row")
+                .help("Change cover size")
+            Button("Larger covers", systemImage: "plus") { resize(layout.columns - 1) }
+                .disabled(layout.columns == layout.range.lowerBound).help("Larger covers")
+                .keyboardShortcut("=")
+        }
+        .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 13, weight: .medium))
+        .padding(.horizontal, 22).frame(height: 40).background(Color.panel.opacity(0.55))
     }
 }

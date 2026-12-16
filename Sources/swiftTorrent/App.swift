@@ -13,7 +13,7 @@ import TorrentKit
         Window("swiftTorrent", id: "main") {
             QueueView(model: model)
                 .frame(minWidth: 900, minHeight: 540)
-                .ignoresSafeArea(.container, edges: .top)
+                .modifier(WindowChrome())
                 .onOpenURL { model.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     if model.online { model.wake() }
@@ -48,7 +48,12 @@ import TorrentKit
                 }
             }
         }
-        Settings { Preferences(model: model) }
+        Settings {
+            Preferences(model: model)
+                .modifier(WindowChrome())
+                .frame(width: 766, height: 554)
+        }
+        .windowStyle(.hiddenTitleBar)
     }
 }
 
@@ -387,11 +392,20 @@ private struct TransferFilters: View {
                         }.pickerStyle(.inline)
                     }
                 }
+                if model.sab.base != nil || model.sab.problem != nil || model.sab.snapshot != nil {
+                    Divider()
+                    ServerMenu(model: model)
+                }
             } label: {
                 Label(title, systemImage: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .foregroundStyle(Color.oceanInk).font(.callout.weight(.medium)).lineLimit(1)
             }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                .help("Filter by activity or source").accessibilityLabel("Filter transfers")
+                .help("Filter transfers and manage the Usenet queue").accessibilityLabel("Filter transfers")
+            if model.sab.problem != nil || model.sab.snapshot?.paused == true {
+                ServerMenu(model: model)
+                    .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .foregroundStyle(.orange).help(model.sab.problem ?? "Usenet queue paused")
+            }
             if active {
                 Button("Clear filters", systemImage: "xmark.circle.fill") {
                     filter.activity = .all
@@ -399,5 +413,39 @@ private struct TransferFilters: View {
                 }.buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(Color.supporting).help("Clear filters")
             }
         }
+    }
+}
+
+/// Both windows draw their own header. Let AppKit lay out the traffic lights
+/// with the same insets as a unified Mac toolbar, including in full screen.
+private struct WindowChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background(ChromeHost()).ignoresSafeArea(.container, edges: .top)
+    }
+
+    private struct ChromeHost: NSViewRepresentable {
+        class Host: NSView {
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                guard let window else { return }
+                Task { @MainActor [weak window] in
+                    guard let window else { return }
+                    Self.configure(window)
+                }
+            }
+
+            private static func configure(_ window: NSWindow) {
+                window.styleMask.insert(.fullSizeContentView)
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+                window.titlebarSeparatorStyle = .none
+                window.toolbarStyle = .unified
+                if window.toolbar == nil {
+                    window.toolbar = NSToolbar(identifier: "swiftTorrent.Chrome")
+                }
+            }
+        }
+        func makeNSView(context: Context) -> Host { Host() }
+        func updateNSView(_ view: Host, context: Context) {}
     }
 }

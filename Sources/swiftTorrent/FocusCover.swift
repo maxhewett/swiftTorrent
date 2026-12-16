@@ -31,8 +31,8 @@ struct FocusCover<Controls: View>: View {
                 }
             }
             Poster(item: item, width: width, artwork: model.artwork)
-                .scaleEffect(lifted ? 1.045 : 1)
-                .offset(x: -x * 2, y: -y * 3)
+                .scaleEffect(lifted ? 1.012 : 1)
+                .offset(x: -x * width * 0.005, y: -y * width * 0.007)
                 .overlay {
                     if !reduceTransparency {
                         RadialGradient(colors: [.white.opacity(0.32), .white.opacity(0.09), .clear],
@@ -44,11 +44,11 @@ struct FocusCover<Controls: View>: View {
                 .overlay { controls() }
                 .clipShape(shape)
                 .shadow(color: .black.opacity(lifted ? 0.29 : 0.14),
-                        radius: lifted ? 11 : 3, x: -x * 6, y: lifted ? 10 - y * 4 : 2)
-                .rotation3DEffect(.degrees(-y * 6), axis: (x: 1, y: 0, z: 0), perspective: 0.52)
-                .rotation3DEffect(.degrees(x * 8), axis: (x: 0, y: 1, z: 0), perspective: 0.52)
-                .scaleEffect(lifted ? 1.065 : 1)
-                .offset(y: lifted ? -min(10, width * 0.048) : 0)
+                        radius: lifted ? 8 : 3, x: -x * 4, y: lifted ? 6 - y * 3 : 2)
+                .rotation3DEffect(.degrees(-y * 4), axis: (x: 1, y: 0, z: 0), perspective: 0.52)
+                .rotation3DEffect(.degrees(x * 5), axis: (x: 0, y: 1, z: 0), perspective: 0.52)
+                .scaleEffect(lifted ? 1.018 : 1)
+                .offset(y: lifted ? -min(5, width * 0.023) : 0)
         }
         .frame(width: width, height: width * 1.5)
         .contentShape(Rectangle())

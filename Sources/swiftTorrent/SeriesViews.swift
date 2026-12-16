@@ -95,7 +95,7 @@ struct SeriesHeader: View {
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 7) {
                         HStack {
-                            Text(series.needsAttention ? "Attention" : series.download > 0 ? rate(series.download) : "Series")
+                            Text(series.needsAttention ? "Attention" : width > 136 && series.download > 0 ? rate(series.download) : "Series").lineLimit(1)
                             Spacer()
                             Text(series.progress, format: .percent.precision(.fractionLength(0)))
                         }.font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
@@ -128,8 +128,11 @@ struct SeriesHeader: View {
             }
             HStack(spacing: 5) {
                 SourceMark(series)
-                Text(gallery || width < 600 ? "\(series.seasons.count) \(series.seasons.count == 1 ? "season" : "seasons")" : series.subtitle)
-                    .font(.caption).foregroundStyle(Color.supporting).help(series.subtitle)
+                if !gallery || width >= 142 {
+                    let count = series.seasons.count
+                    Text(gallery || width < 600 ? "\(count) \(count == 1 ? "season" : "seasons")" : series.subtitle)
+                        .font(.caption).foregroundStyle(Color.supporting).help(series.subtitle)
+                }
             }
         }.lineLimit(1)
     }

@@ -64,20 +64,17 @@ struct Sidebar: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        GeometryReader { proxy in
-            content(height: proxy.size.height)
-        }
-        .frame(width: 198)
-        .background(scheme == .dark ? Color(white: 0.115) : Color(red: 0.949, green: 0.96, blue: 0.979))
+        content.frame(width: 198)
+            .background(scheme == .dark ? Color(white: 0.115) : Color(red: 0.949, green: 0.96, blue: 0.979))
     }
 
-    private func content(height: CGFloat) -> some View {
+    private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 AppMark(size: 36)
                 Text("swiftTorrent").font(.system(size: 18, weight: .bold))
                 Spacer()
-            }.padding(.leading, 14).padding(.top, 32).frame(height: 74)
+            }.padding(.leading, 14).padding(.top, 46).frame(height: 92)
                 .background(WindowDragGestureArea())
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -87,12 +84,9 @@ struct Sidebar: View {
                     }
                     Divider().padding(.vertical, 16).padding(.horizontal, 11)
                     link(nil, organise: true)
-                }.padding(.horizontal, 10).padding(.vertical, 18)
+                }.padding(.horizontal, 10).padding(.vertical, 12)
             }
-            Throughput(samples: model.samples, showGraph: height >= 580)
-            if model.sab.base != nil || model.sab.problem != nil {
-                ServerMenu(model: model).padding(.horizontal, 17).padding(.bottom, 12)
-            }
+            Throughput(samples: model.samples)
             Divider().padding(.horizontal, 16)
             HStack(spacing: 7) {
                 Circle().fill(model.online ? Color.sea : .orange).frame(width: 7, height: 7)
@@ -105,7 +99,7 @@ struct Sidebar: View {
 
     private func link(_ kind: LibraryKind?, organise: Bool = false) -> some View {
         let active = model.showOrganiser == organise && (organise || filter.category == kind)
-        let count = organise ? (model.audit.roots == model.auditRoots ? model.audit.proposals.count : 0) : model.items.count { kind == nil || $0.kind == kind }
+        let count = organise ? (model.audit.roots == model.auditRoots ? model.audit.queue.pending.count : 0) : model.items.count { kind == nil || $0.kind == kind }
         return Button {
             withAnimation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.18)) {
                 model.showOrganiser = organise
@@ -143,11 +137,10 @@ struct Sidebar: View {
 
 private struct Throughput: View {
     let samples: [Bandwidth]
-    let showGraph: Bool
     var body: some View {
         let current = samples.last ?? Bandwidth()
         VStack(spacing: 8) {
-            if showGraph && samples.contains(where: { $0 != Bandwidth() }) {
+            if samples.contains(where: { $0 != Bandwidth() }) {
                 Canvas { context, size in
                     let peak = CGFloat(samples.map { max($0.down, $0.up) }.max() ?? 1)
                     func draw(_ key: KeyPath<Bandwidth, Int64>, color: Color) {
@@ -156,7 +149,7 @@ private struct Throughput: View {
                         let start = CGFloat(30 - samples.count) * step
                         for (index, sample) in samples.enumerated() {
                             let point = CGPoint(x: start + CGFloat(index) * step,
-                                y: size.height * (1 - CGFloat(sample[keyPath: key]) / peak))
+                                y: 1 + (size.height - 2) * (1 - CGFloat(sample[keyPath: key]) / peak))
                             if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
                         }
                         context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
@@ -167,11 +160,11 @@ private struct Throughput: View {
                     }
                     draw(\.down, color: .ocean)
                     draw(\.up, color: .sea)
-                }.frame(height: 40).accessibilityHidden(true)
+                }.frame(height: 48).padding(.bottom, 5).clipped().accessibilityHidden(true)
             }
-            speed("Download", current.down, "arrow.down", .blue)
+            speed("Download", current.down, "arrow.down", .oceanInk)
             speed("Upload", current.up, "arrow.up", .sea)
-        }.padding(17)
+        }.padding(.vertical, 16)
     }
 
     private func speed(_ title: String, _ value: Int64, _ symbol: String, _ color: Color) -> some View {
@@ -180,6 +173,6 @@ private struct Throughput: View {
             Text(title).foregroundStyle(Color.supporting)
             Spacer(minLength: 0)
             Text(rate(value)).fontWeight(.medium)
-        }.font(.callout.monospacedDigit()).lineLimit(1)
+        }.font(.callout.monospacedDigit()).lineLimit(1).padding(.horizontal, 17)
     }
 }
