@@ -12,7 +12,6 @@ struct MotionPreference: DynamicProperty {
 
 enum QueueMode: String, CaseIterable {
     case list, gallery
-    var symbol: String { self == .list ? "list.bullet" : "square.grid.2x2" }
 }
 
 // Geometry follows user actions. Background rate changes never animate the entire queue.
@@ -22,36 +21,11 @@ extension Animation {
 
 struct ModeSwitch: View {
     @Binding var mode: QueueMode
-    @Namespace private var capsule
-    @MotionPreference private var reduceMotion
-
     var body: some View {
-        HStack(spacing: 1) {
-            ForEach(QueueMode.allCases, id: \.self) { choice in
-                Button {
-                    mode = choice
-                } label: {
-                    Image(systemName: choice.symbol).font(.system(size: 13, weight: .semibold))
-                        .frame(width: 31, height: 25)
-                        .foregroundStyle(mode == choice ? Color.primary : .secondary)
-                        .background {
-                            if choice == mode {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color(nsColor: .controlBackgroundColor))
-                                    .shadow(color: .black.opacity(0.13), radius: 1.5, y: 1)
-                                    .matchedGeometryEffect(id: "mode", in: capsule)
-                            }
-                        }.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(choice == .list ? "1" : "2")
-                .accessibilityLabel(choice.rawValue.capitalized)
-                .accessibilityAddTraits(mode == choice ? .isSelected : [])
-                .help(choice == .list ? "List  ⌘1" : "Poster gallery  ⌘2")
-            }
-        }
-        .padding(3).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
-        .animation(reduceMotion ? nil : .settle, value: mode)
+        ChoiceStrip(selection: $mode, compact: true, options: [
+            .init(.list, "List", "list.bullet", shortcut: "1"),
+            .init(.gallery, "Poster gallery", "square.grid.2x2", shortcut: "2")
+        ])
     }
 }
 
@@ -233,7 +207,7 @@ private struct GalleryTile: View, Equatable {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Text(item.title).font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(selected ? Color.blue : .primary).help(transfer.name)
+                        .foregroundStyle(selected ? Color.oceanInk : .primary).help(transfer.name)
                     Spacer(minLength: 0)
                     SourceMark(transfer)
                 }
@@ -241,7 +215,7 @@ private struct GalleryTile: View, Equatable {
                     Text(item.detail.isEmpty ? item.kind.title : item.detail)
                     Spacer(minLength: 0)
                     if transfer.rateDownload > 0 {
-                        Text(rate(transfer.rateDownload)).foregroundStyle(.blue)
+                        Text(rate(transfer.rateDownload)).foregroundStyle(Color.oceanInk)
                     } else if transfer.rateUpload > 0 {
                         Text("↑ " + rate(transfer.rateUpload)).foregroundStyle(Color.sea)
                     } else { Text(transfer.job?.size ?? bytes(transfer.sizeWhenDone)) }
@@ -263,13 +237,19 @@ struct TransferMenu: View {
 
     var body: some View {
         let paused = item.transfer.individuallyPaused
-        Button(paused ? "Resume" : "Pause") {
+        Button(item.transfer.needsFileChoice ? "Choose Files…" : paused ? "Resume" : "Pause") {
             model.command(paused ? .start : .stop, item: item)
         }.disabled(!model.canControl(item))
         if let job = item.transfer.job {
             SABJobActions(sab: model.sab, job: job).disabled(!model.canControl(item))
             if let base = model.sab.base { Link("Open SABnzbd", destination: base) }
         } else {
+            if !item.transfer.needsFileChoice {
+                Button("Choose Files…") {
+                    model.selected = item.id
+                    model.showingFiles = true
+                }
+            }
             Button(item.transfer.bandwidthPriority > 0 ? "Normal Priority" : "Boost") {
                 model.command(.boost(item.transfer.bandwidthPriority <= 0), item: item)
             }

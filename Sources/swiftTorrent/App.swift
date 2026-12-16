@@ -63,6 +63,7 @@ struct QueueView: View {
     @State private var inspect = true
     @State private var dropping = false
     @FocusState private var searching: Bool
+    @FocusState private var queueFocused: Bool
     @AppStorage("queueOrder") private var order = Item.Order.activity
 
     private var rows: [Item] {
@@ -116,7 +117,7 @@ struct QueueView: View {
                     Divider()
                     Inspector(model: model, item: item, close: { inspect = false },
                               remove: { removal = item })
-                        .frame(width: 286).id(item.id)
+                        .frame(width: 310).id(item.id)
                         .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -161,10 +162,9 @@ struct QueueView: View {
             }
         }
         .onChange(of: model.selected) {
-            model.files = []
-            model.showingFiles = false
             if model.selected != nil { inspect = true }
         }
+        .onChange(of: model.showingFiles) { if model.showingFiles { inspect = true } }
         .onChange(of: inspect) { if !inspect { model.showingFiles = false } }
         .confirmationDialog("Remove this transfer and keep its files?",
             isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
@@ -184,7 +184,7 @@ struct QueueView: View {
                         HStack(spacing: 5) {
                             Text([filter.category?.title, filter.source?.rawValue].compactMap { $0 }.joined(separator: " · ")).font(.callout.weight(.medium))
                             Image(systemName: "xmark.circle.fill").font(.caption)
-                        }.foregroundStyle(.blue)
+                        }.foregroundStyle(Color.oceanInk)
                     }.buttonStyle(.plain).help("Clear type and source filters")
                 }
             }.layoutPriority(1)
@@ -199,9 +199,10 @@ struct QueueView: View {
                     Button("Clear", systemImage: "xmark.circle.fill") { filter.search = "" }.labelStyle(.iconOnly).buttonStyle(.plain)
                 }
             }
-            .foregroundStyle(.secondary).padding(.horizontal, 10)
+            .foregroundStyle(.primary).padding(.horizontal, 10)
             .frame(minWidth: 145, idealWidth: 210, maxWidth: 230, minHeight: 31)
             .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(searching ? Color.oceanInk : .clear))
             if model.sab.base != nil || model.sab.problem != nil {
                 ServerMenu(model: model, filter: $filter)
             }
@@ -215,7 +216,7 @@ struct QueueView: View {
                 .help("Sort by \(order.rawValue)")
             Button("Toggle Inspector", systemImage: "sidebar.right") { inspect.toggle() }
                 .keyboardShortcut("i").labelStyle(.iconOnly).buttonStyle(.plain)
-                .foregroundStyle(inspect && model.selected != nil ? Color.ocean : .secondary)
+                .foregroundStyle(inspect && model.selected != nil ? Color.oceanInk : .supporting)
                 .disabled(model.selected == nil).help("Toggle inspector")
             if model.sab.base != nil {
                 Menu {
@@ -238,7 +239,7 @@ struct QueueView: View {
         }
         .font(.system(size: 13, weight: .semibold))
         .padding(.horizontal, 13).frame(height: 32)
-        .foregroundStyle(.white).background(Color.ocean.gradient, in: RoundedRectangle(cornerRadius: 9))
+        .foregroundStyle(.white).background(Color.actionFill.gradient, in: RoundedRectangle(cornerRadius: 9))
     }
 
     private func queue(_ entries: [QueueEntry]) -> some View {
@@ -247,47 +248,85 @@ struct QueueView: View {
             VStack(spacing: 0) {
                 layout.header(order: $order)
                 Divider()
-                List(selection: $model.selected) {
-                    ForEach(entries) { entry in
-                        switch entry {
-                        case .transfer(let item):
-                            QueueRow(item: item, columns: layout, selected: model.selected == item.id, model: model)
-                                .equatable().tag(item.id)
-                                .contextMenu { TransferMenu(item: item, model: model, remove: { removal = $0 }) }
-                        case .series(let show):
-                            SeriesHeader(series: show, model: model, expanded: expansion.series == show.id,
-                                         width: layout.width, gallery: false) {
-                                withAnimation(reduceMotion ? nil : .settle) {
-                                    expansion.toggle(show.id, model: model)
-                                }
-                            }.selectionDisabled()
-                            if expansion.series == show.id {
-                                ForEach(show.seasons) { season in
-                                    SeasonHeader(season: season, expansion: $expansion, model: model)
-                                        .selectionDisabled()
-                                    if !expansion.collapsed.contains(season.id) {
-                                        ForEach(season.items) { item in
-                                            EpisodeRow(item: item, model: model, width: layout.width, remove: { removal = $0 })
-                                                .tag(item.id)
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(entries) { entry in
+                                switch entry {
+                                case .transfer(let item):
+                                    QueueRow(item: item, columns: layout, selected: model.selected == item.id, model: model)
+                                        .equatable().id("transfer:" + item.id)
+                                        .onTapGesture { select(item) }
+                                        .accessibilityAction { select(item) }
+                                        .contextMenu { TransferMenu(item: item, model: model, remove: { removal = $0 }) }
+                                case .series(let show):
+                                    SeriesHeader(series: show, model: model, expanded: expansion.series == show.id,
+                                                 width: layout.width, gallery: false) {
+                                        queueFocused = true
+                                        withAnimation(reduceMotion ? nil : .settle) {
+                                            expansion.toggle(show.id, model: model)
+                                        }
+                                    }
+                                    if expansion.series == show.id {
+                                        ForEach(show.seasons) { season in
+                                            SeasonHeader(season: season, expansion: $expansion, model: model)
+                                            if !expansion.collapsed.contains(season.id) {
+                                                ForEach(season.items) { item in
+                                                    EpisodeRow(item: item, model: model, width: layout.width, remove: { removal = $0 })
+                                                        .id("episode:" + item.id).onTapGesture { select(item) }
+                                                        .accessibilityAction { select(item) }
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets())
+                    .focusable().focused($queueFocused).focusEffectDisabled()
+                    .onAppear { if let id = model.selected { reveal(id, entries: entries, scroll: scroll) } }
+                    .onMoveCommand { direction in moveSelection(direction, entries: entries, scroll: scroll) }
+                    .onDeleteCommand { removal = model.current }
                 }
-                .listStyle(.plain).scrollContentBackground(.hidden)
-                .onDeleteCommand { removal = model.current }
             }
         }
+    }
+
+    private func select(_ item: Item) {
+        queueFocused = true
+        model.selected = item.id
+        inspect = true
+    }
+
+    private func moveSelection(_ direction: MoveCommandDirection, entries: [QueueEntry], scroll: ScrollViewProxy) {
+        guard direction == .down || direction == .up else { return }
+        let ids = entries.flatMap { entry -> [String] in
+            switch entry {
+            case .transfer(let item): return [item.id]
+            case .series(let show):
+                guard expansion.series == show.id else { return [] }
+                return show.seasons.filter { !expansion.collapsed.contains($0.id) }.flatMap { $0.items.map(\.id) }
+            }
+        }
+        guard !ids.isEmpty else { return }
+        let step = direction == .down ? 1 : -1
+        let index = model.selected.flatMap { ids.firstIndex(of: $0) }.map { $0 + step } ?? 0
+        let id = ids[min(ids.count - 1, max(0, index))]
+        model.selected = id
+        reveal(id, entries: entries, scroll: scroll)
+    }
+
+    // An item can become an episode or stand alone after grouping or filtering.
+    // Distinct scroll IDs keep SwiftUI from reusing the other row's layout.
+    private func reveal(_ id: String, entries: [QueueEntry], scroll: ScrollViewProxy) {
+        let standalone = entries.contains { $0.id == id }
+        scroll.scrollTo((standalone ? "transfer:" : "episode:") + id)
     }
 
     private var empty: some View {
         VStack(spacing: 10) {
             if !model.online {
-                Image(systemName: "network.slash").font(.largeTitle).foregroundStyle(.secondary)
+                Image(systemName: "network.slash").font(.largeTitle).foregroundStyle(Color.supporting)
                 Text(model.connection).font(.title2.bold())
                 if model.engine == nil { Button("Retry") { Task { await model.launch() } } }
             } else if model.items.isEmpty {
@@ -297,7 +336,7 @@ struct QueueView: View {
                     Cover(key: 0, width: 82)
                 }.padding(.bottom, 22)
                 Text("Your queue is empty").font(.system(size: 23, weight: .bold))
-                Text(model.sab.base == nil ? "Drop a .torrent file here or add a magnet link." : "Drop a .torrent or .nzb file here or add a magnet link.").foregroundStyle(.secondary)
+                Text(model.sab.base == nil ? "Drop a .torrent file here or add a magnet link." : "Drop a .torrent or .nzb file here or add a magnet link.").foregroundStyle(Color.supporting)
                 Button("Add Torrent…") { model.showingAdd = true }
                     .controlSize(.large).buttonStyle(.borderedProminent).padding(.top, 10)
                 Button("Connect Sonarr or Radarr") {
@@ -305,7 +344,7 @@ struct QueueView: View {
                     openSettings()
                 }.buttonStyle(.link)
             } else {
-                Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(Color.supporting)
                 Text("No matching transfers").font(.title2.bold())
                 Button("Show All Transfers") { filter = TransferFilter() }
             }

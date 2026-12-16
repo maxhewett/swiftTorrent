@@ -157,13 +157,15 @@ extension ClientModel {
                 source = .torrent(bytes)
             }
             let category = request.category.flatMap(LibraryKind.match)?.rawValue
-            try await api.add(source, category: category, paused: request.paused == true)
+            try await enqueue(source, api: api, category: category, paused: request.paused == true)
         } else {
             guard let item, item.transfer.job == nil else { throw invalid }
             let command: Command
             switch action {
             case "pause": command = .stop
-            case "resume": command = .start
+            case "resume":
+                guard !item.transfer.needsFileChoice else { throw Failure("Choose files on your Mac before resuming.") }
+                command = .start
             case "remove": command = .remove
             case "boost": command = .boost(true)
             case "normal": command = .boost(false)

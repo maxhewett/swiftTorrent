@@ -49,7 +49,7 @@ struct SeriesHeader: View {
     private var chevron: some View {
         Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
             .rotationEffect(.degrees(expanded ? 90 : 0))
-            .foregroundStyle(expanded || hover ? Color.blue : .secondary)
+            .foregroundStyle(expanded || hover ? Color.oceanInk : .supporting)
             .frame(width: 18, height: 18)
     }
 
@@ -100,12 +100,13 @@ struct SeriesHeader: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Text(series.cover.title).font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(expanded ? Color.blue : .primary)
+                    .foregroundStyle(expanded ? Color.oceanInk : .primary)
                 if gallery { SourceMark(series) }
             }
             HStack(spacing: 5) {
                 if !gallery { SourceMark(series) }
-                Text(series.subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(!gallery && width < 520 ? "\(series.count) transfers" : series.subtitle)
+                    .font(.caption).foregroundStyle(Color.supporting).help(series.subtitle)
             }
         }.lineLimit(1)
     }
@@ -119,21 +120,21 @@ struct SeriesHeader: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 7) {
                 HStack {
-                    Text(series.needsAttention ? "Attention" : "Series").foregroundStyle(series.needsAttention ? Color.orange : .secondary)
+                    Text(series.needsAttention ? "Attention" : "Series").foregroundStyle(series.needsAttention ? Color.orange : .supporting)
                     Spacer()
                     Text(series.progress, format: .percent.precision(.fractionLength(0...1)))
                 }.font(.callout)
-                Meter(fraction: series.progress, color: .ocean)
+                Meter(fraction: series.progress, color: .oceanInk)
             }.frame(width: layout.progress)
             if layout.hasRates {
                 Text(series.download > 0 ? rate(series.download) : series.upload > 0 ? "↑ " + rate(series.upload) : "—")
                     .font(.callout).frame(width: 95, alignment: .trailing)
             }
             if layout.hasTime { Color.clear.frame(width: 68) }
-            chevron.frame(width: 24)
+            chevron.frame(width: 28)
         }
         .padding(.horizontal, layout.inset).frame(height: 76)
-        .background(.primary.opacity(hover ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .background(.primary.opacity(hover ? 0.05 : 0))
         .contentShape(Rectangle())
     }
 }
@@ -151,9 +152,9 @@ struct SeasonHeader: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
-                    .rotationEffect(.degrees(closed ? 0 : 90)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(closed ? 0 : 90)).foregroundStyle(Color.supporting)
                 Text(season.title).font(.headline)
-                Text("\(season.items.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(season.items.count)").font(.caption.monospacedDigit()).foregroundStyle(Color.supporting)
                     .padding(.horizontal, 6).frame(height: 16).background(.primary.opacity(0.06), in: Capsule())
                 Spacer()
             }.padding(.horizontal, 16).frame(height: 36).contentShape(Rectangle())
@@ -175,21 +176,21 @@ struct EpisodeRow: View {
             HStack(spacing: 12) {
                 SourceMark(t)
                 Text(item.episodeLabel ?? "Pack").font(.callout.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.secondary).lineLimit(1).frame(minWidth: 58, alignment: .leading)
-                Text(item.episodeTitle).lineLimit(1).truncationMode(.tail).help(t.name)
+                    .foregroundStyle(Color.supporting).lineLimit(1).frame(minWidth: 58, alignment: .leading)
+                if width >= 450 { Text(item.episodeTitle).lineLimit(1).truncationMode(.tail).help(t.name) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             TransferProgress(transfer: t).frame(width: layout.progress)
             if layout.hasRates {
-                Text(t.rateDownload > 0 ? rate(t.rateDownload) : t.rateUpload > 0 ? "↑ " + rate(t.rateUpload) : bytes(t.sizeWhenDone))
+                Text(t.rateDownload > 0 ? rate(t.rateDownload) : t.rateUpload > 0 ? "↑ " + rate(t.rateUpload) : "—")
                     .font(.callout.monospacedDigit()).lineLimit(1).frame(width: 95, alignment: .trailing)
             }
             if layout.hasTime {
-                Text(t.remaining).font(.callout).foregroundStyle(.secondary).frame(width: 68, alignment: .trailing)
+                Text(t.remaining).font(.callout).foregroundStyle(Color.supporting).frame(width: 68, alignment: .trailing)
             }
             PlaybackButton(item: item, model: model)
         }.padding(.horizontal, layout.inset).frame(height: 49)
         .contentShape(Rectangle())
-        .background(model.selected == item.id ? Color.ocean.opacity(0.11) : .clear)
+        .modifier(RowSurface(selected: model.selected == item.id))
         .contextMenu { TransferMenu(item: item, model: model, remove: remove) }
     }
 }

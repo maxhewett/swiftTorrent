@@ -4,11 +4,16 @@ import TorrentKit
 #endif
 
 extension Color {
-    static let ocean = Color(red: 0.12, green: 0.43, blue: 0.94)
+    static let ocean = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(red: 0.42, green: 0.73, blue: 1, alpha: 1)
+            : NSColor(red: 0.09, green: 0.37, blue: 0.82, alpha: 1)
+    })
+    static let actionFill = Color(red: 0.08, green: 0.35, blue: 0.79)
     static let sea = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(red: 0.23, green: 0.83, blue: 0.65, alpha: 1)
-            : NSColor(red: 0, green: 0.53, blue: 0.38, alpha: 1)
+            : NSColor(red: 0, green: 0.39, blue: 0.29, alpha: 1)
     })
     static let panel = Color(nsColor: .windowBackgroundColor)
 }
@@ -87,7 +92,7 @@ struct Sidebar: View {
             Divider().padding(.horizontal, 16)
             HStack(spacing: 7) {
                 Circle().fill(model.online ? Color.sea : .orange).frame(width: 7, height: 7)
-                Text(model.online ? model.connection : "Connecting…").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(model.online ? model.connection : "Connecting…").font(.caption).foregroundStyle(Color.supporting).lineLimit(1)
                 Spacer()
                 SettingsLink { Image(systemName: "gearshape").font(.title3) }.buttonStyle(.plain).help("Settings")
             }.padding(.horizontal, 17).frame(height: 48)
@@ -96,7 +101,7 @@ struct Sidebar: View {
 
     private func section(_ text: String) -> some View {
         Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1)
-            .foregroundStyle(.secondary).padding(.leading, 11).padding(.bottom, 6)
+            .foregroundStyle(Color.supporting).padding(.leading, 11).padding(.bottom, 6)
     }
 
     private var categories: some View {
@@ -111,7 +116,7 @@ struct Sidebar: View {
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
                             .rotationEffect(.degrees(showTypes ? 90 : 0))
                         Spacer()
-                    }.foregroundStyle(.secondary).contentShape(Rectangle())
+                    }.foregroundStyle(Color.supporting).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 if filter.category != nil {
                     Button("Clear") { filter.category = nil }
@@ -128,18 +133,19 @@ struct Sidebar: View {
                     } label: {
                         HStack(spacing: 9) {
                             Image(systemName: kind.symbol).frame(width: 19)
-                                .foregroundStyle(selected ? Color.blue : .secondary)
+                                .foregroundStyle(selected ? Color.oceanInk : .supporting)
                             Text(kind.title).fontWeight(selected ? .medium : .regular)
                             Spacer()
                             if selected {
                                 Image(systemName: "checkmark").font(.caption.bold())
                             } else {
                                 Text("\(model.items.count { $0.kind == kind && filter.matchesSource($0) && filter.activity.matches($0) })")
-                                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                                    .font(.callout.monospacedDigit()).foregroundStyle(Color.supporting)
                             }
                         }
-                        .foregroundStyle(selected ? Color.blue : .primary)
-                        .padding(.horizontal, 11).frame(height: 30)
+                        .foregroundStyle(selected ? Color.oceanInk : .primary)
+                        .padding(.horizontal, 11).frame(height: 31)
+                        .background(Color.ocean.opacity(selected ? 0.085 : 0), in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
                 }
@@ -156,16 +162,16 @@ struct Sidebar: View {
             } label: {
                 HStack(spacing: 9) {
                     Image(systemName: entry.icon).font(.system(size: 15, weight: .medium)).frame(width: 19)
-                        .foregroundStyle(entry == .errors ? Color.orange : selected ? .blue : .secondary)
+                        .foregroundStyle(entry == .errors ? Color.orange : selected ? .oceanInk : .supporting)
                     Text(entry.rawValue).fontWeight(selected ? .semibold : .regular).lineLimit(1)
                     Spacer(minLength: 3)
-                    Text("\(count)").font(.callout.monospacedDigit()).foregroundStyle(selected ? Color.blue : .secondary)
+                    Text("\(count)").font(.callout.monospacedDigit()).foregroundStyle(selected ? Color.oceanInk : .supporting)
                 }
                 .padding(.horizontal, 11).frame(height: 34)
-                .foregroundStyle(selected ? Color.blue : .primary)
+                .foregroundStyle(selected ? Color.oceanInk : .primary)
                 .background {
                     if selected {
-                        RoundedRectangle(cornerRadius: 8).fill(Color.ocean.opacity(0.13))
+                        RoundedRectangle(cornerRadius: 8).fill(Color.ocean.opacity(0.105))
                             .matchedGeometryEffect(id: "filter", in: highlight)
                     }
                 }
@@ -211,7 +217,7 @@ private struct Throughput: View {
     private func speed(_ title: String, _ value: Int64, _ symbol: String, _ color: Color) -> some View {
         HStack(spacing: 5) {
             Image(systemName: symbol).fontWeight(.bold).foregroundStyle(color)
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(Color.supporting)
             Spacer(minLength: 0)
             Text(rate(value)).fontWeight(.medium)
         }.font(.callout.monospacedDigit()).lineLimit(1)

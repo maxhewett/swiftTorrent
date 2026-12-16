@@ -75,9 +75,31 @@ final class ClientModel {
     private var organizing = Set<String>()
     var error: String?
     var message: String?
-    var selected: String?
+    var selected: String? {
+        didSet {
+            guard oldValue != selected else { return }
+            fileRequest += 1
+            files = []
+            fileError = nil
+            showingFiles = false
+        }
+    }
     var files: [PayloadFile] = []
     var showingFiles = false
+    var fileError: String?
+    private(set) var editingFiles = Set<String>()
+    @ObservationIgnored private var fileRequest = 0
+    var allowedTypes = UserDefaults.standard.string(forKey: "allowedFileTypes") ?? AllowedFileTypes.media
+    var filterFiles = UserDefaults.standard.object(forKey: "filterTorrentFiles") as? Bool
+        ?? UserDefaults.standard.bool(forKey: "swiftTorrent.settings.autoFilterNonMediaFiles")
+    @ObservationIgnored private var history = UserDefaults.standard.data(forKey: "fileRuleHistory").flatMap {
+        try? JSONDecoder().decode(FileRuleHistory.self, from: $0)
+    }
+    @ObservationIgnored private var resumeAfterFiltering = Set<String>()
+    private var inserting = 0
+    private var insertionRevision = 0
+    private var awaitingMetadata = false
+    private var lastFileSample: Int64?
     var addInput = ""
     var showingAdd = false
     var downloadPath = ""
@@ -201,6 +223,8 @@ final class ClientModel {
             let executable = binary
             #endif
             if isolated {
+                filterFiles = false
+                history = nil
                 autoCopy = true
                 movies = root.appendingPathComponent("Movies").path
                 shows = root.appendingPathComponent("TV").path
@@ -239,6 +263,10 @@ final class ClientModel {
             downloadPath = info.downloadDir
             limit = info.downloadQueueSize
             seedRatio = info.seedRatioLimited ? info.seedRatioLimit : 0
+            if filterFiles, history == nil {
+                history = FileRuleHistory(existing: try await daemon.rpc.transfers())
+                saveHistory()
+            }
             connection = "Transmission " + String(info.version.prefix(while: { $0 != " " }))
             online = true
             if isolated {
@@ -312,7 +340,11 @@ final class ClientModel {
         timer?.cancel()
         do {
             let checkTime = cleanup.minutes > 0 && lastSeedCheck.duration(to: .now) >= .seconds(60)
-            let transfers = try await engine.rpc.transfers(includeSeedTime: checkTime)
+            let revision = insertionRevision
+            var transfers = try await engine.rpc.transfers(includeSeedTime: checkTime)
+            if revision == insertionRevision, await filterNewTorrents(transfers, api: engine.rpc) {
+                transfers = try await engine.rpc.transfers(includeSeedTime: checkTime)
+            }
             torrentReading = transfers.reduce(into: DockReading()) { $0.includeTorrent($1) }
             if checkTime { lastSeedCheck = .now }
             // Reuse the queue snapshot. Rapid actions do not advance the graph.
@@ -330,7 +362,10 @@ final class ClientModel {
                 publish()
             }
             if !online { online = true; message = nil; if autoCopy { scheduleImports() } }
-            if showingFiles { await loadFiles() }
+            if showingFiles && NSApp.occlusionState.contains(.visible), let t = current?.transfer,
+               files.isEmpty || lastFileSample != t.leftUntilDone || t.status == 2 {
+                await loadFiles()
+            }
             if cleanup.removeAtRatio || checkTime {
                 let ids = items.filter { item in
                     cleanup.eligible(item.transfer, ratio: seedRatio) && !organizing.contains(item.id)
@@ -361,7 +396,12 @@ final class ClientModel {
             refreshBackgroundSAB()
         }
         let browser = lastBrowserRead.duration(to: .now) < .seconds(15)
-        let seconds = pending ? 0 : !online ? 10 : !visible && !browser ? 12 : torrentItems.contains { $0.transfer.active } ? 2 : 6
+        let seconds: Int
+        if pending { seconds = 0 }
+        else if !online { seconds = 10 }
+        else if awaitingMetadata { seconds = 2 }
+        else if !visible && !browser { seconds = 12 }
+        else { seconds = torrentItems.contains { $0.transfer.active } ? 2 : 6 }
         pending = false
         timer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
@@ -373,11 +413,108 @@ final class ClientModel {
     func wake() { Task { await refresh() } }
 
     func loadFiles() async {
-        guard let item = current, item.transfer.job == nil, let id = selected, let api = engine?.rpc else { return }
+        guard let item = current, item.transfer.job == nil, let id = selected, let api = engine?.rpc,
+              item.transfer.metadataPercentComplete >= 1, !editingFiles.contains(id) else { return }
+        fileRequest += 1
+        let request = fileRequest
         do {
             let next = try await api.files(id)
-            if id == selected && next != files { files = next }
-        } catch { self.error = error.localizedDescription }
+            guard request == fileRequest, id == selected else { return }
+            fileError = nil
+            lastFileSample = item.transfer.leftUntilDone
+            if next != files { files = next }
+        } catch {
+            if request == fileRequest && id == selected { fileError = error.localizedDescription }
+        }
+    }
+
+    func changeFiles(_ action: Command, item: Item) {
+        let id = item.id
+        guard item.transfer.job == nil, id == selected, let api = engine?.rpc,
+              online, !shuttingDown, editingFiles.insert(id).inserted else { return }
+        fileRequest += 1
+        let skipAll: Bool
+        if case .wanted(let indices, false) = action {
+            let skip = Set(indices)
+            skipAll = files.allSatisfy { !$0.wanted || skip.contains($0.id) }
+        } else { skipAll = false }
+        commandsInFlight += 1
+        Task {
+            defer { commandsInFlight -= 1 }
+            do {
+                if skipAll && !item.transfer.individuallyPaused { try await api.perform(.stop, on: [id]) }
+                try await api.perform(action, on: [id])
+            } catch { self.error = error.localizedDescription }
+            editingFiles.remove(id)
+            lastFileSample = nil
+            await refresh()
+            if showingFiles && selected == id && lastFileSample == nil { await loadFiles() }
+        }
+    }
+
+    private func saveHistory() {
+        guard !isolated else { return }
+        let data = history.flatMap { try? JSONEncoder().encode($0) }
+        UserDefaults.standard.set(data, forKey: "fileRuleHistory")
+    }
+
+    // Direct file adds start paused. Duplicates keep their current state.
+    // Magnets need to run to fetch metadata. RPC adds arrive via the same
+    // queue snapshot, so no second directory scan or polling task is needed.
+    @discardableResult
+    func enqueue(_ source: Transmission.Source, api: Transmission, category: String?, paused: Bool) async throws -> String {
+        let hold: Bool
+        if case .torrent = source { hold = filterFiles } else { hold = false }
+        inserting += 1
+        defer { inserting -= 1; insertionRevision += 1 }
+        let result = try await api.insert(source, category: category, paused: paused || hold)
+        if result.inserted && filterFiles {
+            history?.forget(result.id)
+            if hold && !paused { resumeAfterFiltering.insert(result.id) }
+        }
+        return result.id
+    }
+
+    private func filterNewTorrents(_ transfers: [Transfer], api: Transmission) async -> Bool {
+        guard inserting == 0 else { return false }
+        awaitingMetadata = false
+        var changed = false
+        // Only prune holds against a snapshot taken after their insert.
+        if !resumeAfterFiltering.isEmpty { resumeAfterFiltering.formIntersection(transfers.map(\.id)) }
+        let previous = history
+        if filterFiles, history != nil {
+            let candidates = history?.pending(in: transfers) ?? []
+            awaitingMetadata = transfers.contains {
+                $0.metadataPercentComplete < 1 && $0.status == 4 && history?.contains($0) != true
+            }
+            for row in candidates {
+                guard !shuttingDown, filterFiles, let rule = AllowedFileTypes(allowedTypes) else { break }
+                do {
+                    let result = try await api.apply(rule, to: row.id, paused: row.status == 0)
+                    history?.mark(row)
+                    changed = changed || result.skipped > 0 || result.empty
+                    if result.empty {
+                        resumeAfterFiltering.remove(row.id)
+                        message = "No allowed files in \(row.name). Choose files in the inspector, then resume."
+                    }
+                } catch {
+                    message = "Couldn’t filter \(row.name). Will retry. \(error.localizedDescription)"
+                }
+            }
+            if history != previous { saveHistory() }
+        }
+        // A failed file lookup must never accidentally start an unfiltered add.
+        if !resumeAfterFiltering.isEmpty {
+            for row in transfers where resumeAfterFiltering.contains(row.id) {
+                guard !shuttingDown, !filterFiles || history?.contains(row) == true else { continue }
+                resumeAfterFiltering.remove(row.id)
+                do {
+                    try await api.perform(.start, on: [row.id])
+                    changed = true
+                } catch { message = "Couldn’t start \(row.name). Resume it manually." }
+            }
+        }
+        return changed
     }
 
     func run(_ work: @escaping @MainActor (Transmission) async throws -> Void) {
@@ -396,6 +533,11 @@ final class ClientModel {
     }
 
     func command(_ action: Command, item: Item) {
+        if case .start = action, item.transfer.needsFileChoice {
+            selected = item.id
+            showingFiles = true
+            return
+        }
         if let job = item.transfer.job {
             guard sab.canControl(job) else { return }
             switch action {
@@ -410,10 +552,11 @@ final class ClientModel {
         run { try await $0.perform(action, on: [item.id]) }
     }
 
-    func add(_ source: Transmission.Source, category: String? = nil, paused: Bool = false) {
+    func add(_ source: Transmission.Source, category: String? = nil, paused: Bool = false, chooseFiles: Bool = false) {
         run { api in
-            let key = try await api.add(source, category: category, paused: paused)
+            let key = try await self.enqueue(source, api: api, category: category, paused: paused)
             self.selected = key
+            self.showingFiles = chooseFiles
             self.addInput = ""
             self.showingAdd = false
         }
@@ -439,6 +582,13 @@ final class ClientModel {
             try FileManager.default.createDirectory(atPath: draft.downloads, withIntermediateDirectories: true)
             try await api.configure(directory: draft.downloads, limit: draft.limit, ratio: ratio)
         }
+        if draft.filterFiles != filterFiles {
+            if draft.filterFiles { history = FileRuleHistory(existing: try await api.transfers()) }
+            else { history = nil }
+            saveHistory()
+        }
+        filterFiles = draft.filterFiles
+        allowedTypes = draft.allowedTypes
         downloadPath = draft.downloads
         limit = draft.limit
         seedRatio = ratio
@@ -449,6 +599,8 @@ final class ClientModel {
         if !draft.limitSeeding { cleanup.removeAtRatio = false }
         attempted.removeAll()
         let defaults = UserDefaults.standard
+        defaults.set(filterFiles, forKey: "filterTorrentFiles")
+        defaults.set(allowedTypes, forKey: "allowedFileTypes")
         defaults.set(movies, forKey: "movies")
         defaults.set(shows, forKey: "shows")
         defaults.set(autoCopy, forKey: "autoCopy")

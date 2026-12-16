@@ -20,7 +20,7 @@ struct Inspector: View {
                 Text(item.transfer.job == nil ? "Torrent" : "Usenet · SABnzbd").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button("Close", systemImage: "xmark", action: close)
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("Hide inspector")
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Color.supporting).help("Hide inspector")
             }.padding(.horizontal, 18).frame(height: 34)
             Divider()
             HStack(spacing: 13) {
@@ -33,37 +33,42 @@ struct Inspector: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Poster(item: item, width: 224, artwork: model.artwork)
                         Text(item.title).font(.headline).lineLimit(2)
-                        if !item.detail.isEmpty { Text(item.detail).foregroundStyle(.secondary).lineLimit(2) }
+                        if !item.detail.isEmpty { Text(item.detail).foregroundStyle(Color.supporting).lineLimit(2) }
                     }.frame(width: 224).padding(12)
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(item.title).font(.system(size: 17, weight: .bold)).lineLimit(2).textSelection(.enabled)
+                    Text(item.title).font(.system(size: 17, weight: .bold)).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true).help(item.title).textSelection(.enabled)
                     Text(item.detail.isEmpty ? item.kind.title : item.detail)
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        .font(.callout).foregroundStyle(Color.supporting).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(18)
             if let job = item.transfer.job {
                 ScrollView { usenet(job) }.frame(maxHeight: .infinity)
             } else {
-                Picker("Inspector", selection: $model.showingFiles) {
-                    Text("Overview").tag(false)
-                    Text("Files").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).padding(.horizontal, 18)
-                    .onChange(of: model.showingFiles) { if model.showingFiles { Task { await model.loadFiles() } } }
-                ScrollView {
-                    if model.showingFiles { files } else { overview }
-                }.frame(maxHeight: .infinity)
+                ChoiceStrip(selection: $model.showingFiles, options: [
+                    .init(false, "Overview", "info.circle"),
+                    .init(true, "Files", "folder")
+                ])
+                .padding(.horizontal, 18).padding(.bottom, 14)
+                .task(id: model.showingFiles) { if model.showingFiles { await model.loadFiles() } }
+                if model.showingFiles {
+                    TorrentFiles(model: model, item: item)
+                } else {
+                    ScrollView { overview }.frame(maxHeight: .infinity)
+                }
             }
             Divider()
             HStack {
-                Button(item.transfer.individuallyPaused ? "Resume" : "Pause",
-                       systemImage: item.transfer.individuallyPaused ? "play.fill" : "pause.fill") {
+                Button(item.transfer.needsFileChoice && !model.showingFiles ? "Choose Files" : item.transfer.individuallyPaused ? "Resume" : "Pause",
+                       systemImage: item.transfer.needsFileChoice && !model.showingFiles ? "folder" : item.transfer.individuallyPaused ? "play.fill" : "pause.fill") {
                     model.command(item.transfer.individuallyPaused ? .start : .stop, item: item)
                 }
+                .disabled(item.transfer.needsFileChoice && model.showingFiles)
                 Spacer()
                 Button("Remove…", systemImage: "trash", action: remove)
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-            }.padding(.horizontal, 18).frame(height: 49).disabled(!model.canControl(item))
+                    .buttonStyle(.plain).foregroundStyle(Color.supporting)
+            }.padding(.horizontal, 18).frame(height: 52).disabled(!model.canControl(item))
         }
         .background(Color.panel.opacity(0.64))
         .confirmationDialog("Move the entire download to the library? This changes its path in Transmission and may affect *arr imports.", isPresented: $move) {
@@ -73,7 +78,7 @@ struct Inspector: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).foregroundStyle(.secondary)
+            Text(label).foregroundStyle(Color.supporting)
             Spacer(minLength: 4)
             Text(value).fontWeight(.medium)
         }
@@ -98,8 +103,8 @@ struct Inspector: View {
             if let base = model.sab.base { Link("Open SABnzbd", destination: base) }
             Divider()
             Text(job.filename).textSelection(.enabled)
-            Text(job.id).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
-        }.font(.callout.monospacedDigit()).padding(18)
+            Text(job.id).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(Color.supporting)
+        }.font(.callout.monospacedDigit()).padding(.horizontal, 18).padding(.bottom, 18)
     }
 
     private var overview: some View {
@@ -114,7 +119,7 @@ struct Inspector: View {
             }
             if t.status == 4 { stat("Time left", t.remaining) }
             HStack {
-                Label(rate(t.rateDownload), systemImage: "arrow.down").foregroundStyle(.blue)
+                Label(rate(t.rateDownload), systemImage: "arrow.down").foregroundStyle(Color.oceanInk)
                 Spacer()
                 Label(rate(t.rateUpload), systemImage: "arrow.up").foregroundStyle(Color.sea)
             }.fontWeight(.medium)
@@ -125,7 +130,7 @@ struct Inspector: View {
             }
             Divider()
             HStack {
-                Text("Category").foregroundStyle(.secondary)
+                Text("Category").foregroundStyle(Color.supporting)
                 Spacer()
                 Picker("Category", selection: Binding(get: { item.kind }, set: { next in
                     model.command(.category(next.rawValue, existing: t.labels), item: item)
@@ -134,16 +139,22 @@ struct Inspector: View {
                 }.labelsHidden().controlSize(.small)
             }
             HStack {
-                Text("Boost priority").foregroundStyle(.secondary)
+                Text("Boost priority").foregroundStyle(Color.supporting)
                 Spacer()
                 Toggle("Boost priority", isOn: Binding(get: { t.bandwidthPriority > 0 }, set: {
                     model.command(.boost($0), item: item)
                 })).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             Divider()
-            Button(t.downloadDir, systemImage: "folder") {
+            Button {
                 NSWorkspace.shared.open(URL(fileURLWithPath: t.downloadDir))
-            }.buttonStyle(.link).lineLimit(2).truncationMode(.middle).help(t.downloadDir)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder")
+                    Text((t.downloadDir as NSString).abbreviatingWithTildeInPath)
+                        .lineLimit(1).truncationMode(.middle)
+                }.foregroundStyle(Color.oceanInk)
+            }.buttonStyle(.plain).help(t.downloadDir)
             if item.kind != .other {
                 if model.destination(item).isEmpty {
                     Button("Choose Media Folders…") {
@@ -165,35 +176,144 @@ struct Inspector: View {
                             LabeledContent(key.uppercased(), value: grab.ids[key] ?? "").textSelection(.enabled)
                         }
                     }
-                    Text(item.id).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
+                    Text(item.id).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(Color.supporting)
                 }.padding(.top, 8)
             }
         }
-        .font(.callout.monospacedDigit()).padding(18)
+        .font(.callout.monospacedDigit()).padding(.horizontal, 18).padding(.bottom, 18)
     }
 
-    private var files: some View {
-        LazyVStack(spacing: 12) {
-            if model.files.isEmpty { Text("Waiting for file information…").foregroundStyle(.secondary) }
-            ForEach(model.files) { file in
+}
+
+private struct TorrentFiles: View {
+    @State private var search = ""
+    let model: ClientModel
+    let item: Item
+
+    private func change(_ files: [PayloadFile], wanted: Bool) {
+        let ids = files.filter { $0.wanted != wanted }.map(\.id)
+        if !ids.isEmpty { model.changeFiles(.wanted(ids, wanted), item: item) }
+    }
+
+    var body: some View {
+        let files = model.files
+        let selected = files.filter(\.wanted)
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = query.isEmpty ? files : files.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        let busy = model.editingFiles.contains(item.id)
+        VStack(alignment: .leading, spacing: 0) {
+            if let error = model.fileError {
+                Text(error).foregroundStyle(Color.supporting)
+                Button("Retry") { Task { await model.loadFiles() } }.padding(.top, 10)
+            } else if files.isEmpty {
+                let magnet = item.transfer.metadataPercentComplete < 1
+                Label(magnet ? "Waiting for metadata" : "Loading files…", systemImage: "doc.badge.clock")
+                    .fontWeight(.semibold)
+                if magnet {
+                    Text(item.transfer.individuallyPaused ? "Resume this magnet to fetch the list of files." : "You can choose files once the magnet has metadata.")
+                        .foregroundStyle(Color.supporting).padding(.top, 6)
+                }
+            } else {
                 HStack {
-                    Toggle(isOn: Binding(get: { file.wanted }, set: {
-                        model.command(.wanted([file.id], $0), item: item)
-                    })) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(file.name).lineLimit(2).truncationMode(.middle).help(file.name)
-                            Text("\(bytes(file.done)) of \(bytes(file.length))").font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(selected.count) of \(files.count) selected").fontWeight(.semibold)
+                        Text("Total · \(bytes(selected.reduce(0) { $0 + $1.length }))")
+                            .foregroundStyle(Color.supporting).font(.callout)
+                    }
+                    Spacer()
+                    if busy { ProgressView().controlSize(.small) }
+                    Menu("Select") {
+                        if !query.isEmpty {
+                            Button("Download Matches (\(matches.count))") { change(matches, wanted: true) }.disabled(matches.isEmpty)
+                            Button("Skip Matches (\(matches.count))") { change(matches, wanted: false) }.disabled(matches.isEmpty)
+                            Divider()
+                        }
+                        Button("Download All") { change(files, wanted: true) }.disabled(selected.count == files.count)
+                        Button("Skip All and Pause") { change(files, wanted: false) }.disabled(selected.isEmpty)
+                        if let allowed = AllowedFileTypes(model.allowedTypes), model.filterFiles {
+                            Button("Skip Disallowed Types") {
+                                change(files.filter { !allowed.allows($0.name) }, wanted: false)
+                            }
+                        }
+                        Divider()
+                        let groups = Dictionary(grouping: files) { ($0.name as NSString).pathExtension.lowercased() }
+                        ForEach(groups.keys.sorted(), id: \.self) { ext in
+                            let group = groups[ext] ?? []
+                            Menu("\(ext.isEmpty ? "No extension" : ext.uppercased()) (\(group.count))") {
+                                Button("Download") { change(group, wanted: true) }
+                                Button("Skip") { change(group, wanted: false) }
+                            }
+                        }
+                    }.fixedSize().accessibilityLabel("Select files by type")
+                }
+                Text(selected.isEmpty ? "Select files, then resume the torrent." : "Uncheck to skip. Files already on disk are kept.")
+                    .font(.callout).foregroundStyle(Color.supporting)
+                    .fixedSize(horizontal: false, vertical: true).padding(.vertical, 11)
+                if files.count >= 6 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Color.supporting)
+                        TextField("Find files or folders", text: $search)
+                            .textFieldStyle(.plain).onExitCommand { search = "" }
+                        if !search.isEmpty {
+                            Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }
+                                .buttonStyle(.plain).labelStyle(.iconOnly)
                         }
                     }
-                    Spacer(minLength: 3)
-                    Button("Prioritize", systemImage: file.priority > 0 ? "star.fill" : "star") {
-                        model.command(.priority([file.id], file.priority <= 0), item: item)
-                    }.labelStyle(.iconOnly).buttonStyle(.plain).disabled(!file.wanted)
-                        .foregroundStyle(file.priority > 0 ? Color.orange : .secondary)
-                }.font(.callout)
+                    .padding(.horizontal, 9).frame(height: 29)
+                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.bottom, 10)
+                }
                 Divider()
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if matches.isEmpty {
+                            Text("No matching files").foregroundStyle(Color.supporting).padding(.top, 20)
+                        }
+                        ForEach(matches) { file in
+                            fileRow(file)
+                            Divider().opacity(0.65)
+                        }
+                    }
+                }.id(item.id)
             }
-        }.padding(18)
+            Spacer(minLength: 0)
+        }
+        .monospacedDigit().padding(.horizontal, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .disabled(!model.online || busy)
+    }
+
+    private func fileRow(_ file: PayloadFile) -> some View {
+        let name = file.name as NSString
+        let folder = name.deletingLastPathComponent
+        return HStack(alignment: .top, spacing: 8) {
+            Toggle(isOn: Binding(get: { file.wanted }, set: { change([file], wanted: $0) })) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name.lastPathComponent).font(.callout.weight(.medium)).lineLimit(2)
+                        .truncationMode(.middle)
+                    if !folder.isEmpty && folder != item.transfer.name {
+                        Text(folder).font(.caption).lineLimit(1).truncationMode(.middle)
+                    }
+                    Text(file.wanted ? "\(bytes(file.done)) of \(bytes(file.length))" : "Skipped · \(bytes(file.length))")
+                        .font(.caption).foregroundStyle(Color.supporting)
+                    if file.wanted && file.length > 0 {
+                        Meter(fraction: Double(file.done) / Double(file.length), color: file.done == file.length ? .sea : .ocean)
+                            .padding(.top, 2)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.checkbox)
+            .help(file.wanted ? "Skip \(file.name)" : "Download \(file.name)")
+            Button {
+                model.changeFiles(.priority([file.id], file.priority <= 0), item: item)
+            } label: {
+                Image(systemName: file.priority > 0 ? "star.fill" : "star")
+                    .foregroundStyle(file.priority > 0 ? Color.orange : .supporting)
+                    .frame(width: 24, height: 24).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!file.wanted)
+                .accessibilityLabel(file.priority > 0 ? "Normal priority" : "Prioritize file")
+                .help(file.priority > 0 ? "Normal priority" : "Prioritize file")
+        }.padding(.vertical, 12)
     }
 }
 
@@ -213,7 +333,7 @@ struct AddView: View {
                 Image(systemName: "arrow.down.circle.fill").font(.system(size: 36)).foregroundStyle(Color.ocean.gradient)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Add Torrent").font(.title2.bold())
-                    Text("Use a magnet link or choose a torrent file.").foregroundStyle(.secondary)
+                    Text("Use a magnet link or choose a torrent file.").foregroundStyle(Color.supporting)
                 }
             }
             HStack {
@@ -232,13 +352,15 @@ struct AddView: View {
                     if panel.runModal() == .OK { file = panel.url }
                 }.controlSize(.large)
             }
-            Picker("Category", selection: $category) {
-                Text("Automatic").tag("")
-                ForEach(LibraryKind.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-            }.pickerStyle(.segmented)
-            Toggle("Start paused", isOn: $paused)
+            ChoiceStrip(selection: $category, options: [.init("", "Automatic")] +
+                        LibraryKind.allCases.map { .init($0.rawValue, $0.title, $0.symbol) })
+            if model.filterFiles {
+                Label("Only allowed file types will download. Change individual choices in Files.", systemImage: "line.3.horizontal.decrease.circle")
+                    .font(.callout).foregroundStyle(Color.supporting).fixedSize(horizontal: false, vertical: true)
+            }
+            Toggle(file == nil ? "Start paused" : "Start paused and choose files", isOn: $paused)
             Label(model.downloadPath, systemImage: "folder")
-                .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                .font(.callout).foregroundStyle(Color.supporting).lineLimit(1).truncationMode(.middle)
             Divider()
             HStack {
                 Spacer()
@@ -248,12 +370,12 @@ struct AddView: View {
                         let source: Transmission.Source
                         if let file { source = .torrent(try Data(contentsOf: file)) }
                         else { source = .magnet(magnet) }
-                        model.add(source, category: category, paused: paused)
+                        model.add(source, category: category, paused: paused, chooseFiles: paused && file != nil)
                     } catch { model.error = error.localizedDescription }
                 }.disabled(!model.online || (file == nil && !magnet.lowercased().hasPrefix("magnet:?")))
                     .keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width: 490).onAppear { editing = true }
+        }.padding(24).frame(width: 490).tint(.ocean).onAppear { editing = true }
             .onDisappear { model.addInput = "" }
     }
 }

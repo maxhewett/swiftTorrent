@@ -15,3 +15,9 @@ Use system fonts with tabular figures. Give titles and rates the strongest weigh
 
 ## Motion
 Let the selected poster travel into the detail sheet and back. Leave the source visible behind the dimmed backdrop. Follow a drag directly, then use distance and release speed to dismiss or spring back. Move visible cards between their old and new positions on user-driven changes. Keep controls still while reading. Interpolate traffic curves and progress as data arrives. Give completions brief feedback. Avoid idle animation, suspend polling in hidden tabs and respect both system and browser preferences for reduced motion.
+
+## Mac queue and inspector
+
+Use a single full-width selection surface in the transfer list, including expanded episodes. Keep the main text in the system label colour and use a stronger secondary colour for numbers and supporting details. Keep the name, progress, speed and time columns aligned across series headers, episodes and individual rows. Hide the least important columns first when the inspector opens.
+
+Use the same sliding selector for list and gallery, inspector tabs and add categories. Keep a 14-point gap between inspector tabs and content. The file summary, type menu and search stay in place as the file list scrolls. Distinguish skipped files with text and an unchecked control in both appearances.

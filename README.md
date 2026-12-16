@@ -11,6 +11,16 @@ A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and late
 
 The Dock icon shows download and upload speeds and a badge with the number of active downloads. Both include SABnzbd when connected. In **Settings → Transfers → Dock icon** you can hide the badge or overlay, pick one speed or the estimated time remaining, and change the style. swiftTorrent reuses your Dock preferences from 0.35.
 
+## Choose torrent files
+
+Select a torrent and open **Files** in the inspector, or right-click a transfer and choose **Choose Files…**. Uncheck a file to skip it. Use **Select** to change a whole file type or all matching search results. The search includes folder names so you can find a season in a large pack. The star boosts an individual file’s priority. Skipping keeps any data already on disk.
+
+For a new `.torrent`, choose **Start paused and choose files** in the Add Torrent window to review it before downloading. A paused magnet must be resumed to fetch its file list.
+
+In **Settings → Transfers → Torrent files**, enable **Only download allowed file types** and save. Enter extensions such as `mkv, mp4, srt` or choose a preset. Matching ignores case and accepts a leading dot. The rule skips other extensions and extensionless files. A torrent with no wanted files pauses until you choose files and resume it. SABnzbd manages its own files.
+
+The rule runs once per new torrent. Changing it leaves existing choices intact. To apply it to an existing torrent use **Files → Select → Skip Disallowed Types**. Direct torrent file adds wait for filtering before starting. Magnets and transfers added directly to Transmission, including by Sonarr and Radarr, are filtered on the first refresh with metadata. They can receive some data before that refresh. BitTorrent pieces can also contain bytes from adjacent skipped files.
+
 ## Web UI
 
 On this Mac choose **Window → Open Web UI**. The app opens a signed-in browser tab. The dashboard listens only on this Mac by default, normally at `http://127.0.0.1:18181/`. If an earlier client uses that port, the dashboard uses 18182.

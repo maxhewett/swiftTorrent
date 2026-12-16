@@ -26,7 +26,7 @@ struct SourceMark: View {
         let label = torrent && usenet ? "Torrent and Usenet" : usenet ? "Usenet · SABnzbd" : "Torrent · Transmission"
         HStack(spacing: 3) {
             if torrent {
-                Image(systemName: "network").foregroundStyle(.blue)
+                Image(systemName: "network").foregroundStyle(Color.oceanInk)
             }
             if usenet {
                 Image(systemName: "cloud.fill").foregroundStyle(.orange)
@@ -42,10 +42,10 @@ extension Transfer {
     var tint: Color {
         if error != 0 { return .orange }
         switch status {
-        case 4: return .blue
+        case 4: return .oceanInk
         case 6: return .sea
         case 1, 2: return .purple
-        default: return .secondary
+        default: return .supporting
         }
     }
 
@@ -64,8 +64,8 @@ struct Columns: Equatable {
     var progress: CGFloat { min(212, max(138, width * 0.23)) }
     var hasTime: Bool { width >= 755 }
     var hasRates: Bool { width >= 530 }
-    var inset: CGFloat { width < 600 ? 7 : 16 }
-    var gap: CGFloat { width < 600 ? 12 : 24 }
+    var inset: CGFloat { width < 600 ? 12 : 20 }
+    var gap: CGFloat { width < 600 ? 10 : 20 }
 
     @MainActor func header(order: Binding<Item.Order>) -> some View {
         func heading(_ title: String, _ value: Item.Order) -> some View {
@@ -83,10 +83,10 @@ struct Columns: Equatable {
             heading("Progress", .progress).frame(width: progress, alignment: .leading)
             if hasRates { heading("Speed", .speed).frame(width: 95, alignment: .trailing) }
             if hasTime { Text("Time left").frame(width: 68, alignment: .trailing) }
-            Color.clear.frame(width: 24)
+            Color.clear.frame(width: 28)
         }
-        .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-        .padding(.leading, inset + 8).padding(.trailing, inset + 9).frame(height: 34)
+        .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.supporting)
+        .padding(.horizontal, inset).frame(height: 34)
         .background(.primary.opacity(0.024))
     }
 }
@@ -96,11 +96,11 @@ struct TransferProgress: View {
     var body: some View {
         VStack(spacing: 7) {
             HStack(spacing: 4) {
-                Text(transfer.error == 0 ? transfer.state : "Attention")
+                Text(transfer.error == 0 ? transfer.state : "Attention").help(transfer.state)
                     .fontWeight(.medium).foregroundStyle(transfer.tint)
                 Spacer(minLength: 0)
                 Text(transfer.percentDone, format: .percent.precision(.fractionLength(0...1)))
-                    .monospacedDigit().foregroundStyle(.secondary)
+                    .monospacedDigit().foregroundStyle(Color.supporting)
             }.font(.system(size: 12)).lineLimit(1)
             ProgressTrack(transfer: transfer)
         }
@@ -132,33 +132,30 @@ struct QueueRow: View, Equatable {
                     }
                     HStack(spacing: 5) {
                         SourceMark(t)
-                        if !item.detail.isEmpty && columns.width >= 500 {
-                            Text(item.detail)
+                        if !item.detail.isEmpty && columns.width >= 570 {
+                            Text(item.detail).truncationMode(.tail)
                             Text("·")
                         }
                         Text(t.sizeWhenDone > 0 ? bytes(t.sizeWhenDone) : t.job?.size ?? "Unknown size").layoutPriority(1)
-                    }.font(.system(size: 12)).foregroundStyle(Color.secondary)
+                    }.font(.system(size: 12)).foregroundStyle(Color.supporting)
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
             TransferProgress(transfer: t).frame(width: columns.progress)
             if columns.hasRates {
                 VStack(alignment: .trailing, spacing: 5) {
-                    if t.rateDownload > 0 { speed(t.rateDownload, symbol: "arrow.down", color: .blue) }
+                    if t.rateDownload > 0 { speed(t.rateDownload, symbol: "arrow.down", color: .oceanInk) }
                     if t.rateUpload > 0 { speed(t.rateUpload, symbol: "arrow.up", color: .sea) }
-                    if t.rateDownload == 0 && t.rateUpload == 0 { Text("—").foregroundStyle(Color.secondary) }
+                    if t.rateDownload == 0 && t.rateUpload == 0 { Text("—").foregroundStyle(Color.supporting) }
                 }.frame(width: 95, alignment: .trailing)
             }
             if columns.hasTime {
-                Text(t.remaining).font(.callout.monospacedDigit()).foregroundStyle(Color.secondary)
+                Text(t.remaining).font(.callout.monospacedDigit()).foregroundStyle(Color.supporting)
                     .frame(width: 68, alignment: .trailing)
             }
             PlaybackButton(item: item, model: model)
         }
         .padding(.horizontal, columns.inset).frame(height: 76)
-        .background(selected ? Color.ocean.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 9))
-        .overlay(alignment: .bottom) { Divider().padding(.leading, columns.inset) }
-        .background { Color(nsColor: .textBackgroundColor).padding(.horizontal, -12) }
-        .contentShape(Rectangle())
+        .modifier(RowSurface(selected: selected))
     }
 
     private func speed(_ value: Int64, symbol: String, color: Color) -> some View {
@@ -206,22 +203,23 @@ struct PlaybackButton: View {
 
     var body: some View {
         let paused = item.transfer.individuallyPaused
-        let side: CGFloat = onArtwork ? 28 : 24
+        let side: CGFloat = 28
+        let choose = item.transfer.needsFileChoice
         Button {
             model.command(paused ? .start : .stop, item: item)
         } label: {
-            Image(systemName: paused ? "play.fill" : "pause.fill")
+            Image(systemName: choose ? "folder" : paused ? "play.fill" : "pause.fill")
                 .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(onArtwork || hovered ? Color.white : .secondary)
+                .foregroundStyle(onArtwork || hovered ? Color.white : .supporting)
                 .frame(width: side, height: side)
-                .background(hovered ? Color.ocean : onArtwork ? .black.opacity(0.56) : .primary.opacity(0.06), in: Circle())
+                .background(hovered ? Color.actionFill : onArtwork ? .black.opacity(0.56) : .primary.opacity(0.06), in: Circle())
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .animation(reduceMotion ? nil : .settle, value: paused)
                 .scaleEffect(hovered && !reduceMotion ? 1.08 : 1)
                 .animation(reduceMotion ? nil : .settle, value: hovered)
         }.buttonStyle(.plain).onHover { hovered = $0 }
         .disabled(!model.canControl(item))
-        .help(paused ? "Resume" : "Pause")
-        .accessibilityLabel(paused ? "Resume" : "Pause")
+        .help(choose ? "Choose files" : paused ? "Resume" : "Pause")
+        .accessibilityLabel(choose ? "Choose files" : paused ? "Resume" : "Pause")
     }
 }

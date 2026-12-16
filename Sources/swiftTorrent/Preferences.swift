@@ -14,6 +14,8 @@ struct TransferSettings: Equatable {
     var cleanup = SeedCleanup()
     var reduceMotion = false
     var dock: DockSettings
+    var filterFiles: Bool
+    var allowedTypes: String
 
     var ratio: Double? {
         guard limitSeeding else { return 0 }
@@ -22,9 +24,11 @@ struct TransferSettings: Equatable {
         return value
     }
 
-    var canSave: Bool { !downloads.isEmpty && ratio != nil && (!automatic || !movies.isEmpty || !shows.isEmpty) }
+    var canSave: Bool { !downloads.isEmpty && ratio != nil && (!filterFiles || AllowedFileTypes(allowedTypes) != nil) && (!automatic || !movies.isEmpty || !shows.isEmpty) }
 
     @MainActor init(_ model: ClientModel) {
+        filterFiles = model.filterFiles
+        allowedTypes = model.allowedTypes
         dock = model.dock.settings
         downloads = model.downloadPath
         movies = model.movies
@@ -55,7 +59,7 @@ struct Preferences: View {
 
         var color: Color {
             switch self {
-            case .transfers: .ocean
+            case .transfers: .actionFill
             case .folders: .cyan
             case .clients: .teal
             case .artwork: .indigo
@@ -94,7 +98,7 @@ struct Preferences: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("swiftTorrent").font(.system(size: 16, weight: .bold, design: .rounded))
                         Text(version)
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Color.supporting)
                     }
                 }.padding(.leading, 5).padding(.top, 16).padding(.bottom, 20)
                 groupTitle("General")
@@ -108,7 +112,7 @@ struct Preferences: View {
                 Spacer()
                 HStack(spacing: 6) {
                     Circle().fill(model.online ? Color.sea : .orange).frame(width: 7, height: 7)
-                    Text(model.connection).lineLimit(1).font(.caption).foregroundStyle(.secondary)
+                    Text(model.connection).lineLimit(1).font(.caption).foregroundStyle(Color.supporting)
                 }.padding(.horizontal, 10).padding(.bottom, 18)
             }
             .padding(.horizontal, 11).frame(width: 196)
@@ -160,7 +164,7 @@ struct Preferences: View {
     }
 
     private func groupTitle(_ title: String) -> some View {
-        Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+        Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.supporting)
             .padding(.horizontal, 10).padding(.bottom, 3)
     }
 
@@ -192,6 +196,35 @@ struct Preferences: View {
                 Stepper(value: $draft.limit, in: 1...100) {
                     Text("\(draft.limit)").font(.body.monospacedDigit().weight(.medium))
                 }.fixedSize().accessibilityLabel("Active downloads")
+            }
+        }
+        SettingsGroup("Torrent files") {
+            SettingRow("Only download allowed file types", "Applies once to new torrents, including magnets when metadata arrives. Existing selections stay as they are.") {
+                Toggle("Only download allowed file types", isOn: $draft.filterFiles).labelsHidden().toggleStyle(.switch)
+            }
+            if draft.filterFiles {
+                Divider()
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text("Allowed extensions").fontWeight(.medium)
+                        Spacer()
+                        Menu("Presets") {
+                            Button("Video and subtitles") { draft.allowedTypes = "mkv, mp4, m4v, avi, mov, webm, ts, m2ts, srt, vtt, ass, ssa, sub, idx, sup" }
+                            Button("Audio") { draft.allowedTypes = "aac, flac, m4a, m4b, mp3, ogg, opus, wav" }
+                            Button("All media and NFO") { draft.allowedTypes = AllowedFileTypes.media }
+                        }.fixedSize().controlSize(.small)
+                    }
+                    TextField("mkv, mp4, srt", text: $draft.allowedTypes, axis: .vertical)
+                        .accessibilityLabel("Allowed extensions")
+                        .lineLimit(2...5).textFieldStyle(.roundedBorder)
+                    if let types = AllowedFileTypes(draft.allowedTypes) {
+                        Text("\(types.extensions.count) allowed · If nothing matches, the torrent pauses. Use Files to change individual selections.")
+                            .foregroundStyle(Color.supporting)
+                    } else {
+                        Label("Enter extensions separated by commas or spaces. Omit wildcards and paths.", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
+                    }
+                }.font(.callout).padding(.vertical, 13)
             }
         }
         SettingsGroup("Seeding") {
@@ -284,7 +317,7 @@ struct Preferences: View {
             }
             if let status = model.mediaStatus {
                 Divider()
-                Text(status).font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
+                Text(status).font(.callout).foregroundStyle(Color.supporting).padding(.vertical, 12)
             }
         }
         if draft.automatic && draft.movies.isEmpty && draft.shows.isEmpty {
@@ -301,7 +334,7 @@ struct Preferences: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).fontWeight(.medium)
                 Text(path.isEmpty ? "No folder selected" : (path as NSString).abbreviatingWithTildeInPath)
-                    .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).foregroundStyle(Color.supporting)
                     .font(.callout).help(path).textSelection(.enabled)
             }
             Spacer(minLength: 2)
@@ -376,7 +409,7 @@ struct SettingRow<Accessory: View>: View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).fontWeight(.medium)
-                Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(note).font(.callout).foregroundStyle(Color.supporting).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 2)
             accessory

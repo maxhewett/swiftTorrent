@@ -40,7 +40,11 @@ public struct Transfer: Decodable, Identifiable, Equatable, Sendable {
     public let secondsSeeding: Int64?
     public let percentDone, metadataPercentComplete, uploadRatio: Double
     public var complete: Bool { job == nil && metadataPercentComplete == 1 && percentDone == 1 && sizeWhenDone > 0 }
+    public var needsFileChoice: Bool {
+        job == nil && metadataPercentComplete >= 1 && sizeWhenDone == 0 && status == 0
+    }
     public var state: String {
+        if needsFileChoice { return "Files skipped" }
         if case .usenet(let job, let queuePaused) = source {
             return queuePaused && !job.paused ? "Queue paused" : job.status
         }
@@ -191,6 +195,10 @@ public actor Transmission {
 
     @discardableResult
     public func add(_ source: Source, category: String? = nil, folder: String? = nil, paused: Bool = false) async throws -> String {
+        try await insert(source, category: category, folder: folder, paused: paused).id
+    }
+
+    public func insert(_ source: Source, category: String? = nil, folder: String? = nil, paused: Bool = false) async throws -> (id: String, inserted: Bool) {
         struct Added: Decodable {
             struct Item: Decodable { let hashString: String }
             let torrentAdded, torrentDuplicate: Item?
@@ -206,7 +214,7 @@ public actor Transmission {
         if let folder { args["download_dir"] = folder }
         let result = try await call("torrent_add", args, as: Added.self)
         guard let entry = result.torrentAdded ?? result.torrentDuplicate else { throw Failure("Torrent could not be added.") }
-        return entry.hashString.lowercased()
+        return (entry.hashString.lowercased(), result.torrentAdded != nil)
     }
 
     public func perform(_ command: Command, on hashes: [String]) async throws {
