@@ -61,8 +61,8 @@ struct SeriesHeader: View {
     let width: CGFloat
     let gallery: Bool
     var flight: Namespace.ID? = nil
+    var highlighted = false
     let toggle: () -> Void
-    @MotionPreference private var reduceMotion
     @State private var hover = false
 
     var body: some View {
@@ -72,6 +72,7 @@ struct SeriesHeader: View {
             .onHover { hover = $0 }
             .help(expanded ? "Collapse series" : "Show seasons and transfers")
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityAddTraits(highlighted ? .isSelected : [])
     }
 
     private var chevron: some View {
@@ -82,9 +83,10 @@ struct SeriesHeader: View {
     }
 
     private var tile: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Poster(item: series.cover, width: width, artwork: model.artwork)
-                .overlay(alignment: .topLeading) {
+        VStack(alignment: .leading, spacing: 13) {
+            FocusCover(item: series.cover, width: width, model: model, stack: true) {
+                ZStack(alignment: .topLeading) {
+                    Color.clear
                     Label("\(series.count)", systemImage: "square.stack.3d.up.fill")
                         .font(.caption.bold()).foregroundStyle(.white)
                         .padding(.horizontal, 9).frame(height: 28)
@@ -100,28 +102,20 @@ struct SeriesHeader: View {
                         Meter(fraction: series.progress, color: .white, onArtwork: true)
                     }
                     .padding(11).padding(.top, 24)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.83)], startPoint: .top, endPoint: .bottom))
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.69), .black.opacity(0.94)],
+                                               startPoint: .top, endPoint: .bottom))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 11))
-                .background {
-                    ForEach(1...2, id: \.self) { layer in
-                        RoundedRectangle(cornerRadius: 10).fill(.secondary.opacity(0.28))
-                            .padding(.horizontal, CGFloat(6 * layer))
-                            .rotationEffect(.degrees(hover && !reduceMotion ? (layer == 1 ? -4 : 5) : 0), anchor: .bottom)
-                            .offset(y: CGFloat(-4 * layer))
-                    }
-                }
-                .overlay {
-                    if expanded { RoundedRectangle(cornerRadius: 14).stroke(Color.ocean, lineWidth: 3).padding(-4) }
-                }
-                .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
-                .offset(y: hover && !reduceMotion ? -4 : 0)
-                .modifier(PosterFlight(id: series.id, flight: flight))
-                .animation(reduceMotion ? nil : .settle, value: hover)
+            }
+            .modifier(PosterFlight(id: series.id, flight: flight))
             HStack(spacing: 2) {
                 name
                 Spacer(minLength: 0)
-                chevron
+                if highlighted {
+                    Image(systemName: "return").foregroundStyle(Color.oceanInk)
+                } else { chevron }
+            }
+            .background {
+                if highlighted { RoundedRectangle(cornerRadius: 8).fill(Color.queueHighlight).padding(-5) }
             }
         }.frame(width: width).contentShape(Rectangle())
     }
@@ -257,9 +251,5 @@ struct EpisodeList: View {
         }
         .padding(.bottom, 10)
         .background(Color.ocean.opacity(0.038))
-        .overlay(alignment: .leading) {
-            Capsule().fill(Color.ocean.opacity(0.28)).frame(width: 2)
-                .padding(.leading, 17).padding(.bottom, 12).allowsHitTesting(false)
-        }
     }
 }

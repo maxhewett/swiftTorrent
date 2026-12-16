@@ -74,7 +74,12 @@ struct QueueView: View {
         let sab = model.sab
         let lookup = model.lookup
         HStack(spacing: 0) {
-            Sidebar(model: model, filter: $filter)
+            Sidebar(model: model, filter: $filter) {
+                if expansion.series != nil {
+                    model.selected = nil
+                    expansion.series = nil
+                }
+            }
             Divider()
             if model.showOrganiser {
                 OrganiseView(model: model)
@@ -110,7 +115,8 @@ struct QueueView: View {
                 } else {
                     Group {
                         if mode == .gallery {
-                            PosterGallery(entries: entries, expansion: $expansion, model: model, remove: { removal = $0 })
+                            PosterGallery(entries: entries, expansion: $expansion, model: model, select: select,
+                                          remove: { removal = $0 })
                         } else {
                             queue(entries)
                         }
@@ -184,22 +190,7 @@ struct QueueView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(filter.category?.title ?? "Transfers").font(.system(size: 22, weight: .bold)).lineLimit(1)
-                Menu {
-                    ForEach(QueueActivity.allCases, id: \.self) { activity in
-                        let count = model.items.count { filter.matchesCategory($0) && filter.matchesSource($0) && activity.matches($0) }
-                        Button {
-                            filter.activity = activity
-                        } label: {
-                            Label("\(activity.rawValue)  ·  \(count)", systemImage: filter.activity == activity ? "checkmark" : activity.icon)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(filter.activity == .all ? "All activity" : filter.activity.rawValue)
-                        if let source = filter.source { Text("· " + source.rawValue) }
-                        Image(systemName: "chevron.down").font(.caption2.bold())
-                    }.font(.callout.weight(.medium)).foregroundStyle(Color.oceanInk).lineLimit(1)
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Filter by activity")
+                TransferFilters(model: model, filter: $filter)
             }.layoutPriority(1)
             Spacer(minLength: 0)
             HStack(spacing: 7) {
@@ -213,24 +204,23 @@ struct QueueView: View {
                 }
             }
             .foregroundStyle(.primary).padding(.horizontal, 10)
-            .frame(minWidth: 145, idealWidth: 210, maxWidth: 230, minHeight: 31)
+            .frame(minWidth: 126, idealWidth: 210, maxWidth: 230, minHeight: 31)
             .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(searching ? Color.oceanInk : .clear))
-            if model.sab.base != nil || model.sab.problem != nil {
-                ServerMenu(model: model, filter: $filter)
-            }
             ModeSwitch(mode: $mode)
             Menu {
                 Picker("Sort by", selection: $order) {
                     ForEach(Item.Order.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
-            } label: { Image(systemName: "arrow.up.arrow.down") }
+            } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 22, height: 30) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help("Sort by \(order.rawValue)")
-            Button("Toggle Inspector", systemImage: "sidebar.right") { inspect.toggle() }
+            Button { inspect.toggle() } label: {
+                Label("Transfer details", systemImage: "sidebar.right").frame(width: 24, height: 30).contentShape(Rectangle())
+            }
                 .keyboardShortcut("i").labelStyle(.iconOnly).buttonStyle(.plain)
                 .foregroundStyle(inspect && model.selected != nil ? Color.oceanInk : .supporting)
-                .disabled(model.selected == nil).help("Toggle inspector")
+                .disabled(model.selected == nil).help(model.selected == nil ? "Select a transfer to see details" : inspect ? "Hide transfer details" : "Show transfer details")
             if model.sab.base != nil {
                 Menu {
                     Button("Add Torrent…") { model.showingAdd = true }.disabled(!model.online)
@@ -301,7 +291,7 @@ struct QueueView: View {
     }
 
     private func select(_ item: Item) {
-        queueFocused = true
+        if mode == .list { queueFocused = true }
         model.selected = item.id
         inspect = true
     }
@@ -348,13 +338,13 @@ struct QueueView: View {
                 Button("Add Torrent…") { model.showingAdd = true }
                     .controlSize(.large).buttonStyle(.borderedProminent).padding(.top, 10)
                 Button("Connect Sonarr or Radarr") {
-                    model.preferences = .clients
+                    model.preferences = .artwork
                     openSettings()
                 }.buttonStyle(.link)
             } else {
                 Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(Color.supporting)
                 Text("No matching transfers").font(.title2.bold())
-                Button("Show All Transfers") { filter = TransferFilter() }
+                Button("Clear Filters and Search") { filter = TransferFilter() }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -362,4 +352,52 @@ struct QueueView: View {
 
 struct WindowDragGestureArea: View {
     var body: some View { Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()) }
+}
+
+private struct TransferFilters: View {
+    let model: ClientModel
+    @Binding var filter: TransferFilter
+
+    private var active: Bool { filter.activity != .all || filter.source != nil }
+    private var title: String {
+        let parts = [filter.activity == .all ? nil : filter.activity.rawValue, filter.source?.rawValue]
+        return active ? parts.compactMap { $0 }.joined(separator: " · ") : "Filter"
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Menu {
+                Section("Activity") {
+                    ForEach(QueueActivity.allCases, id: \.self) { activity in
+                        let count = model.items.count { filter.matchesCategory($0) && filter.matchesSource($0) && activity.matches($0) }
+                        let name = activity == .all ? "All activity" : activity.rawValue
+                        Button {
+                            filter.activity = activity
+                        } label: {
+                            Label("\(name)  ·  \(count)", systemImage: filter.activity == activity ? "checkmark" : activity.icon)
+                        }
+                    }
+                }
+                if model.sab.base != nil || model.sab.snapshot != nil || filter.source != nil {
+                    Section("Source") {
+                        Picker("Source", selection: $filter.source) {
+                            Text("All sources").tag(nil as TransferFilter.Source?)
+                            Text("Torrent").tag(TransferFilter.Source.torrent as TransferFilter.Source?)
+                            Text("Usenet").tag(TransferFilter.Source.usenet as TransferFilter.Source?)
+                        }.pickerStyle(.inline)
+                    }
+                }
+            } label: {
+                Label(title, systemImage: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    .foregroundStyle(Color.oceanInk).font(.callout.weight(.medium)).lineLimit(1)
+            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .help("Filter by activity or source").accessibilityLabel("Filter transfers")
+            if active {
+                Button("Clear filters", systemImage: "xmark.circle.fill") {
+                    filter.activity = .all
+                    filter.source = nil
+                }.buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(Color.supporting).help("Clear filters")
+            }
+        }
+    }
 }

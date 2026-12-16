@@ -28,12 +28,12 @@ struct RowSurface: ViewModifier {
         content
             .frame(maxWidth: .infinity)
             .background(selected ? Color.queueHighlight : Color.primary.opacity(over ? 0.042 : 0))
-            .overlay {
-                if selected {
-                    Rectangle().strokeBorder(Color.oceanInk.opacity(contrast == .increased ? 1 : 0.23))
+            .overlay(alignment: .leading) {
+                if selected && contrast == .increased {
+                    Image(systemName: "checkmark").font(.caption2.bold()).foregroundStyle(Color.oceanInk)
+                        .frame(width: 12).accessibilityHidden(true)
                 }
             }
-            .overlay(alignment: .bottom) { if !selected { Divider().opacity(0.65) } }
             .contentShape(Rectangle())
             .onHover { over = $0 }
             .accessibilityAddTraits(selected ? .isSelected : [])

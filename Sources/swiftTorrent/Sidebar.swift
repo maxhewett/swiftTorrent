@@ -58,6 +58,7 @@ struct Bandwidth: Equatable {
 struct Sidebar: View {
     let model: ClientModel
     @Binding var filter: TransferFilter
+    let returnToQueue: () -> Void
     @MotionPreference private var reduceMotion
     @Namespace private var highlight
     @Environment(\.colorScheme) private var scheme
@@ -89,6 +90,9 @@ struct Sidebar: View {
                 }.padding(.horizontal, 10).padding(.vertical, 18)
             }
             Throughput(samples: model.samples, showGraph: height >= 580)
+            if model.sab.base != nil || model.sab.problem != nil {
+                ServerMenu(model: model).padding(.horizontal, 17).padding(.bottom, 12)
+            }
             Divider().padding(.horizontal, 16)
             HStack(spacing: 7) {
                 Circle().fill(model.online ? Color.sea : .orange).frame(width: 7, height: 7)
@@ -101,11 +105,12 @@ struct Sidebar: View {
 
     private func link(_ kind: LibraryKind?, organise: Bool = false) -> some View {
         let active = model.showOrganiser == organise && (organise || filter.category == kind)
-        let count = organise ? model.audit.proposals.count : model.items.count { kind == nil || $0.kind == kind }
+        let count = organise ? (model.audit.roots == model.auditRoots ? model.audit.proposals.count : 0) : model.items.count { kind == nil || $0.kind == kind }
         return Button {
             withAnimation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.18)) {
                 model.showOrganiser = organise
                 if !organise {
+                    returnToQueue()
                     filter.category = kind
                     if kind == nil { filter = TransferFilter() }
                 }

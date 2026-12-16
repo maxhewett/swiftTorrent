@@ -77,7 +77,7 @@ struct PosterSetup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Show artwork from your media servers in the transfer list, gallery and inspector.")
+            Text("Connect your media servers to match transfers, search titles and show artwork.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SettingsGroup("Artwork sources") {
                 ServiceRow(service: .sonarr, artwork: artwork)

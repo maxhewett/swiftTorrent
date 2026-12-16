@@ -19,7 +19,7 @@ public struct FolderAudit: Sendable {
         public let kind: LibraryKind
         fileprivate let modified: Date
         fileprivate let root: URL
-        fileprivate let folder: Bool
+        public let folder: Bool
         public var id: String { source.path }
     }
 

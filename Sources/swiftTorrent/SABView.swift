@@ -48,7 +48,7 @@ struct SABSetup: View {
                 }
                 Text("Include any URL prefix. Use HTTPS outside a trusted network.").font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("Jobs appear in All Transfers. Use the cloud menu in the toolbar to filter by source or pause the Usenet queue.")
+                Text("Jobs appear in All Transfers. Use Filter to show Usenet jobs. The SABnzbd menu in the sidebar controls the whole queue.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let message = error ?? sab.problem {
@@ -73,18 +73,11 @@ struct SABSetup: View {
 
 struct ServerMenu: View {
     let model: ClientModel
-    @Binding var filter: TransferFilter
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         let sab = model.sab
         Menu {
-            Picker("Source", selection: $filter.source) {
-                Text("All Sources").tag(nil as TransferFilter.Source?)
-                Label("Torrents", systemImage: "arrow.triangle.branch").tag(TransferFilter.Source.torrent as TransferFilter.Source?)
-                Label("Usenet", systemImage: "cloud.fill").tag(TransferFilter.Source.usenet as TransferFilter.Source?)
-            }.pickerStyle(.inline)
-            Divider()
             if let issue = sab.problem { Text(issue) }
             if let queue = sab.snapshot {
                 Text("SABnzbd · \(queue.slots.count) jobs · \(queue.sizeleft ?? "—") left")
@@ -98,13 +91,17 @@ struct ServerMenu: View {
             }
             Button("Server Settings…") { model.preferences = .sab; openSettings() }
         } label: {
-            Image(systemName: sab.problem != nil ? "exclamationmark.icloud.fill" :
-                    sab.snapshot?.paused == true ? "icloud.slash" : "cloud.fill")
-                .foregroundStyle(sab.problem != nil || sab.snapshot?.paused == true ? Color.orange :
-                                 filter.source != nil ? Color.blue : .secondary)
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help(sab.problem ?? "Filter sources and manage SABnzbd")
-        .accessibilityLabel("Transfer sources and SABnzbd")
+            HStack(spacing: 7) {
+                Image(systemName: sab.problem != nil ? "exclamationmark.icloud.fill" :
+                        sab.snapshot?.paused == true ? "icloud.slash" : "cloud.fill")
+                    .foregroundStyle(sab.problem != nil || sab.snapshot?.paused == true ? Color.orange : .sea)
+                Text(sab.snapshot?.paused == true ? "Usenet paused" : "SABnzbd")
+                Spacer()
+                Image(systemName: "chevron.down").font(.caption)
+            }.font(.callout).foregroundStyle(Color.supporting).contentShape(Rectangle())
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .help(sab.problem ?? "Manage the Usenet queue")
+        .accessibilityLabel("Manage SABnzbd")
     }
 }
 

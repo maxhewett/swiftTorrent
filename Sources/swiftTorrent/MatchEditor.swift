@@ -26,7 +26,7 @@ struct MatchEditor: View {
         let hint = ReleaseHint(name)
         _kind = State(initialValue: initial?.kind ?? ((preferred ?? hint.kind) == .tv ? .tv : .movie))
         _title = State(initialValue: initial?.title ?? hint.title)
-        _year = State(initialValue: (initial?.year ?? hint.year).map(String.init) ?? "")
+        _year = State(initialValue: (initial == nil ? hint.year : initial?.year).map(String.init) ?? "")
         let numbers = initial?.seasons ?? (hint.season.map { [$0] } ?? hint.pack)
         _seasons = State(initialValue: numbers.map(String.init).joined(separator: ", "))
         _episodes = State(initialValue: (initial?.episodes ?? hint.episodes).map(String.init).joined(separator: ", "))
@@ -61,6 +61,16 @@ struct MatchEditor: View {
                           ids: identity?.ids ?? [:], seasons: seasons, episodes: episodes)
     }
 
+    private var validation: String? {
+        if clean.isEmpty { return "Enter a title to save the match." }
+        if !year.isEmpty && !(1000...2999).contains(Int(year) ?? 0) { return "Enter a four-digit year or leave it blank." }
+        guard kind == .tv else { return nil }
+        guard let seasons = numbers(seasons, upTo: 99) else { return "Enter seasons from 0 to 99, separated by commas." }
+        guard let episodes = numbers(episodes, upTo: 999) else { return "Enter episodes from 0 to 999, separated by commas." }
+        if !episodes.isEmpty && seasons.count != 1 { return "Use one season for individual episodes, or clear Episodes for a pack." }
+        return nil
+    }
+
     private var suggestions: [MediaMatch] {
         var rows = results
         for item in model.items where item.kind == kind && !clean.isEmpty && item.title.localizedCaseInsensitiveContains(clean) {
@@ -73,13 +83,13 @@ struct MatchEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Match media").font(.title2.bold())
+            Text("Match Title").font(.title2.bold())
             Text(name.isEmpty ? "This magnet has no display name. You can match it later in the inspector." : name)
                 .foregroundStyle(Color.supporting).lineLimit(2).truncationMode(.middle)
             ChoiceStrip(selection: $kind, options: [.init(.movie, "Movie", "film"), .init(.tv, "TV show", "tv")])
             HStack {
-                TextField("Title", text: $title)
-                TextField("Year", text: $year).frame(width: 68)
+                TextField(kind == .tv ? "Show title" : "Movie title", text: $title)
+                TextField("Year", text: $year).frame(width: 68).help("Optional release year")
                 if let store {
                     Button("Search " + service.rawValue) {
                         let query = clean, source = kind
@@ -109,10 +119,9 @@ struct MatchEditor: View {
             Divider()
             if searching { ProgressView().controlSize(.small) }
             if let note { Text(note).foregroundStyle(Color.supporting).lineLimit(2) }
-            if suggestions.isEmpty {
-                Label("Enter a title and optional year, or reuse a match from your queue.", systemImage: "pencil")
-                    .foregroundStyle(Color.supporting).fixedSize(horizontal: false, vertical: true)
-            } else {
+            if !suggestions.isEmpty {
+                Text(results.isEmpty ? "In your queue" : "Matching titles")
+                    .font(.callout.weight(.semibold)).foregroundStyle(Color.supporting)
                 ScrollView {
                     LazyVStack(spacing: 3) {
                         ForEach(Array(suggestions.enumerated()), id: \.offset) { _, item in
@@ -135,6 +144,10 @@ struct MatchEditor: View {
                     }
                 }.frame(height: min(162, CGFloat(suggestions.count) * 58))
             }
+            if let validation {
+                Label(validation, systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(Color.supporting).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -145,7 +158,11 @@ struct MatchEditor: View {
         }.padding(24).frame(width: 510).tint(.ocean)
         .animation(reduceMotion ? nil : .settle, value: kind)
         .onChange(of: kind) { results = []; note = nil }
-        .onChange(of: title) { results = []; note = nil }
+        .onChange(of: title) {
+            if let identity { results = results.filter { $0.mediaID == identity.mediaID } }
+            else { results = [] }
+            note = nil
+        }
     }
 }
 

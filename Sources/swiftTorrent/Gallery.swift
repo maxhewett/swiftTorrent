@@ -24,7 +24,7 @@ struct ModeSwitch: View {
     var body: some View {
         ChoiceStrip(selection: $mode, compact: true, options: [
             .init(.list, "List", "list.bullet", shortcut: "1"),
-            .init(.gallery, "Poster gallery", "square.grid.2x2", shortcut: "2")
+            .init(.gallery, "Gallery", "square.grid.2x2", shortcut: "2")
         ])
     }
 }
@@ -33,6 +33,7 @@ struct PosterGallery: View {
     let entries: [QueueEntry]
     @Binding var expansion: Expansion
     @Bindable var model: ClientModel
+    let select: (Item) -> Void
     let remove: (Item) -> Void
     @MotionPreference private var reduceMotion
     @FocusState private var focused: Bool
@@ -69,6 +70,7 @@ struct PosterGallery: View {
             .focusable().focused($focused).focusEffectDisabled()
             .onAppear {
                 if let key = model.selected ?? returnID { scroll.scrollTo(key, anchor: .center) }
+                if returnID != nil { focused = true }
             }
             .onChange(of: columns) {
                 if let key = model.selected { scroll.scrollTo(key, anchor: .center) }
@@ -87,11 +89,22 @@ struct PosterGallery: View {
                 withAnimation(reduceMotion ? nil : .settle) {
                     switch entries[index] {
                     case .transfer(let item):
-                        model.selected = item.id
-                        scroll.scrollTo(item.id)
-                    case .series(let series): expansion.toggle(series.id, model: model)
+                        returnID = nil
+                        select(item)
+                    case .series(let series):
+                        model.selected = nil
+                        returnID = series.id
                     }
+                    scroll.scrollTo(entries[index].id)
                 }
+            }
+            .onKeyPress(.return) {
+                guard let index = indexOfSelection else { return .ignored }
+                switch entries[index] {
+                case .transfer(let item): select(item)
+                case .series(let show): open(show)
+                }
+                return .handled
             }
             .onDeleteCommand { if let item = model.current { remove(item) } }
         }
@@ -109,17 +122,24 @@ struct PosterGallery: View {
                 .equatable()
                 .onTapGesture {
                     focused = true
-                    model.selected = item.id
+                    returnID = nil
+                    select(item)
                 }
+                .accessibilityAction { select(item) }
                 .contextMenu { TransferMenu(item: item, model: model, remove: remove) }
         case .series(let show):
             SeriesHeader(series: show, model: model, expanded: expansion.series == show.id,
-                         width: width, gallery: true, flight: posterFlight) {
-                focused = true
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.46, bounce: 0.16)) {
-                    expansion.toggle(show.id, model: model)
-                }
+                         width: width, gallery: true, flight: posterFlight,
+                         highlighted: returnID == show.id && model.selected == nil && focused) {
+                open(show)
             }
+        }
+    }
+
+    private func open(_ show: Series) {
+        focused = true
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.46, bounce: 0.16)) {
+            expansion.toggle(show.id, model: model)
         }
     }
 
@@ -132,7 +152,7 @@ struct PosterGallery: View {
                         expansion.toggle(show.id, model: model)
                     }
                 } label: {
-                    Label("All posters", systemImage: "chevron.left")
+                    Label("Back to Transfers", systemImage: "chevron.left")
                         .font(.callout.bold()).foregroundStyle(Color.oceanInk)
                 }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -155,7 +175,7 @@ struct PosterGallery: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     EpisodeList(show: show, expansion: $expansion, model: model, width: width, select: {
-                        model.selected = $0.id
+                        select($0)
                         focused = true
                     }, remove: remove)
                 }
@@ -169,9 +189,9 @@ struct PosterGallery: View {
                     let items = show.seasons.filter { !expansion.collapsed.contains($0.id) }.flatMap(\.items)
                     guard !items.isEmpty else { return }
                     let next = items.firstIndex { $0.id == model.selected }.map { $0 + (direction == .up ? -1 : 1) } ?? 0
-                    let id = items[min(items.count - 1, max(0, next))].id
-                    model.selected = id
-                    scroll.scrollTo("episode:" + id)
+                    let item = items[min(items.count - 1, max(0, next))]
+                    select(item)
+                    scroll.scrollTo("episode:" + item.id)
                 }
                 .onDeleteCommand { if let item = model.current { remove(item) } }
             }
@@ -186,8 +206,7 @@ private struct GalleryTile: View, Equatable {
     let width: CGFloat
     let model: ClientModel
     let selected: Bool
-    @MotionPreference private var reduceMotion
-    @State private var hovered = false
+
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item && lhs.width == rhs.width && lhs.selected == rhs.selected
@@ -195,9 +214,9 @@ private struct GalleryTile: View, Equatable {
 
     var body: some View {
         let transfer = item.transfer
-        VStack(alignment: .leading, spacing: 10) {
-            Poster(item: item, width: width, artwork: model.artwork)
-                .overlay(alignment: .bottom) {
+        VStack(alignment: .leading, spacing: 13) {
+            FocusCover(item: item, width: width, model: model) {
+                Color.clear.overlay(alignment: .bottom) {
                     VStack(spacing: 7) {
                         HStack(spacing: 5) {
                             Circle().fill(transfer.error != 0 ? Color.orange : transfer.status == 6 ? .mint :
@@ -213,7 +232,8 @@ private struct GalleryTile: View, Equatable {
                         }
                     }
                     .padding(11).padding(.top, 24)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.83)], startPoint: .top, endPoint: .bottom))
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.69), .black.opacity(0.94)],
+                                               startPoint: .top, endPoint: .bottom))
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 11))
                 .overlay(alignment: .topTrailing) {
@@ -233,18 +253,12 @@ private struct GalleryTile: View, Equatable {
                         .background(.black.opacity(0.6), in: Capsule()).padding(9).padding(.trailing, 34)
                     }
                 }
-                .overlay {
-                    if selected {
-                        RoundedRectangle(cornerRadius: 14).stroke(Color.ocean, lineWidth: 3).padding(-4)
-                    }
-                }
-                .shadow(color: .black.opacity(hovered ? 0.24 : 0.13), radius: hovered ? 8 : 3, y: hovered ? 5 : 2)
-                .rotation3DEffect(.degrees(hovered && !reduceMotion ? 5 : 0), axis: (x: -0.5, y: 1, z: 0))
-                .offset(y: hovered && !reduceMotion ? -4 : 0)
-                .animation(reduceMotion ? nil : .settle, value: hovered)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.oceanInk)
+                    }
                     Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(selected ? Color.oceanInk : .primary).help(transfer.name)
                     Spacer(minLength: 0)
@@ -261,10 +275,8 @@ private struct GalleryTile: View, Equatable {
             }.lineLimit(1)
         }
         .frame(width: width).contentShape(Rectangle())
-        .onHover { hovered = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { model.selected = item.id }
     }
 }
 

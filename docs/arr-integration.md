@@ -22,7 +22,7 @@ The RPC listener and the separate metadata listener bind to IPv4 loopback. A con
 
 ## Connect posters
 
-1. Open **Settings → Posters** in swiftTorrent. Choose **Connect…** next to a service and enter the URL that this Mac uses to reach it. Include any reverse proxy base path, such as `https://media.example/sonarr`. swiftTorrent appends `/api/v3` automatically. Use the final address because redirects are blocked.
+1. Open **Settings → Sonarr & Radarr** in swiftTorrent. Choose **Connect…** next to a service and enter the URL that this Mac uses to reach it. Include any reverse proxy base path, such as `https://media.example/sonarr`. swiftTorrent appends `/api/v3` automatically. Use the final address because redirects are blocked.
 2. Copy the service’s API key from its **Settings → General → Security** page. Paste it in the secure field and choose **Test & Connect**. Use HTTPS outside loopback. The URL and key are stored together in macOS Keychain after the service identifies itself.
 3. For new grabs, replace any copied scripts with the bundled versions or use the JSON On Grab webhook. These include the service’s own series or movie ID. An older callback with a TVDB or TMDB ID can also resolve a poster from that service’s library.
 
@@ -36,11 +36,11 @@ To change an address or key, open the menu beside **Test** and choose **Edit Con
 
 ## Usenet and the shared queue
 
-Keep SABnzbd configured as a download client in Sonarr or Radarr. In swiftTorrent, connect the same SABnzbd server under **Settings → SABnzbd** and configure **Settings → Posters** as above. No additional download client or script is needed for current queue matches.
+Keep SABnzbd configured as a download client in Sonarr or Radarr. In swiftTorrent, connect the same SABnzbd server under **Settings → SABnzbd** and configure **Settings → Sonarr & Radarr** as above. No additional download client or script is needed for current queue matches.
 
 swiftTorrent joins SABnzbd job IDs to the download IDs returned by [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/Sonarr.Api.V3/Queue/QueueController.cs) and [Radarr](https://github.com/Radarr/Radarr/blob/develop/src/Radarr.Api.V3/Queue/QueueController.cs). It requests series and episode details or movie details with the queue page. One cached lookup per service supplies both transfer metadata and poster matches. If the download appears before the metadata, swiftTorrent retries twice at roughly one-minute intervals while the window is visible. On Grab callbacks take precedence and survive a restart.
 
-Episodes with the same series ID share a poster across both sources. SABnzbd controls run on the connected server. Use the cloud menu in Transfers to filter by source or pause and resume the Usenet queue. If multiple jobs are downloading, the sidebar includes their combined speed and the app leaves individual Usenet rates unspecified.
+Episodes with the same series ID share a poster across both sources. SABnzbd controls run on the connected server. Choose **Filter** in Transfers to filter by source. Use the **SABnzbd** sidebar menu to pause or resume the Usenet queue. If multiple jobs are downloading, the sidebar includes their combined speed and the app leaves individual Usenet rates unspecified.
 
 ## Optional On Grab metadata
 

@@ -24,7 +24,15 @@ struct TransferSettings: Equatable {
         return value
     }
 
-    var canSave: Bool { !downloads.isEmpty && ratio != nil && (!filterFiles || AllowedFileTypes(allowedTypes) != nil) && (!automatic || !movies.isEmpty || !shows.isEmpty) }
+    var validation: String? {
+        if downloads.isEmpty { return "Choose a download folder in Folders." }
+        if ratio == nil { return "Set a positive ratio in Seeding & Cleanup." }
+        if filterFiles && AllowedFileTypes(allowedTypes) == nil { return "Check the file extensions in Transfers." }
+        if automatic && movies.isEmpty && shows.isEmpty { return "Choose a Movies or TV Shows destination in Folders." }
+        return nil
+    }
+
+    var canSave: Bool { validation == nil }
 
     @MainActor init(_ model: ClientModel) {
         filterFiles = model.filterFiles
@@ -44,12 +52,15 @@ struct TransferSettings: Equatable {
 
 struct Preferences: View {
     enum Page: String, CaseIterable {
-        case transfers = "Transfers", folders = "Folders", clients = "Download Client", artwork = "Posters", sab = "SABnzbd", web = "Web UI"
+        case transfers = "Transfers", folders = "Folders", cleanup = "Seeding & Cleanup", appearance = "Dock & Motion"
+        case clients = "Download Client", artwork = "Sonarr & Radarr", sab = "SABnzbd", web = "Web UI"
 
         var icon: String {
             switch self {
             case .transfers: "arrow.down.circle.fill"
             case .folders: "folder.fill"
+            case .cleanup: "arrow.up.circle.fill"
+            case .appearance: "rectangle.bottomthird.inset.filled"
             case .clients: "point.3.connected.trianglepath.dotted"
             case .artwork: "photo.stack.fill"
             case .web: "globe"
@@ -61,6 +72,8 @@ struct Preferences: View {
             switch self {
             case .transfers: .actionFill
             case .folders: .cyan
+            case .cleanup: .sea
+            case .appearance: .purple
             case .clients: .teal
             case .artwork: .indigo
             case .web: .indigo
@@ -73,7 +86,9 @@ struct Preferences: View {
     @State private var draft: TransferSettings
     @State private var saved: TransferSettings
     @State private var saving = false
-    @State private var reviewing = false
+    @State private var editingTypes = false
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
     @State private var error: String?
     @MotionPreference private var reduceMotion
     @Namespace private var navigation
@@ -104,6 +119,8 @@ struct Preferences: View {
                 groupTitle("General")
                 pageLink(.transfers)
                 pageLink(.folders)
+                pageLink(.cleanup)
+                pageLink(.appearance)
                 pageLink(.web)
                 groupTitle("Integrations").padding(.top, 16)
                 pageLink(.clients)
@@ -115,7 +132,7 @@ struct Preferences: View {
                     Text(model.connection).lineLimit(1).font(.caption).foregroundStyle(Color.supporting)
                 }.padding(.horizontal, 10).padding(.bottom, 18)
             }
-            .padding(.horizontal, 11).frame(width: 196)
+            .padding(.horizontal, 11).frame(width: 210)
             .background(.primary.opacity(0.036))
             Divider()
             VStack(spacing: 0) {
@@ -128,6 +145,8 @@ struct Preferences: View {
                         switch model.preferences {
                         case .transfers: transfers
                         case .folders: folders
+                        case .cleanup: cleanup
+                        case .appearance: appearance
                         case .clients: ClientSetup(model: model)
                         case .artwork: PosterSetup(artwork: model.artwork)
                         case .web: WebSetup(web: model.web)
@@ -141,7 +160,7 @@ struct Preferences: View {
                 if saved != draft {
                     Divider()
                     HStack(spacing: 12) {
-                        Text(error ?? (draft.canSave ? "Unsaved changes" : "Check your transfer and folder settings."))
+                        Text(error ?? draft.validation ?? "Unsaved changes")
                             .font(.callout).foregroundStyle(error == nil ? Color.secondary : .orange)
                             .lineLimit(2).help(error ?? "")
                         Spacer()
@@ -155,10 +174,9 @@ struct Preferences: View {
                 }
             }
         }
-        .frame(width: 752, height: 536)
+        .frame(width: 766, height: 554)
         .background(Color.panel)
         .tint(.ocean)
-        .sheet(isPresented: $reviewing) { FolderReview(model: model) }
         .onAppear { reload() }
         .onChange(of: model.online) { if model.online && saved == draft { reload() } }
     }
@@ -199,34 +217,17 @@ struct Preferences: View {
             }
         }
         SettingsGroup("Torrent files") {
-            SettingRow("Only download allowed file types", "Applies once to new torrents, including magnets when metadata arrives. Existing selections stay as they are.") {
-                Toggle("Only download allowed file types", isOn: $draft.filterFiles).labelsHidden().toggleStyle(.switch)
+            SettingRow("Limit file types", "Choose which files to download in new torrents. You can change individual files later.") {
+                Toggle("Limit file types", isOn: $draft.filterFiles).labelsHidden().toggleStyle(.switch)
             }
             if draft.filterFiles {
                 Divider()
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack {
-                        Text("Allowed extensions").fontWeight(.medium)
-                        Spacer()
-                        Menu("Presets") {
-                            Button("Video and subtitles") { draft.allowedTypes = "mkv, mp4, m4v, avi, mov, webm, ts, m2ts, srt, vtt, ass, ssa, sub, idx, sup" }
-                            Button("Audio") { draft.allowedTypes = "aac, flac, m4a, m4b, mp3, ogg, opus, wav" }
-                            Button("All media and NFO") { draft.allowedTypes = AllowedFileTypes.media }
-                        }.fixedSize().controlSize(.small)
-                    }
-                    TextField("mkv, mp4, srt", text: $draft.allowedTypes, axis: .vertical)
-                        .accessibilityLabel("Allowed extensions")
-                        .lineLimit(2...5).textFieldStyle(.roundedBorder)
-                    if let types = AllowedFileTypes(draft.allowedTypes) {
-                        Text("\(types.extensions.count) allowed · If nothing matches, the torrent pauses. Use Files to change individual selections.")
-                            .foregroundStyle(Color.supporting)
-                    } else {
-                        Label("Enter extensions separated by commas or spaces. Omit wildcards and paths.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                    }
-                }.font(.callout).padding(.vertical, 13)
+                FileTypeOptions(value: $draft.allowedTypes, editing: $editingTypes)
             }
         }
+    }
+
+    @ViewBuilder private var cleanup: some View {
         SettingsGroup("Seeding") {
             SettingRow("Limit seeding", "Stop uploading when a transfer reaches its target ratio.") {
                 Toggle("Limit seeding", isOn: $draft.limitSeeding).labelsHidden().toggleStyle(.switch)
@@ -239,14 +240,14 @@ struct Preferences: View {
                 }
             }
         }
-        SettingsGroup("Download cleanup") {
+        SettingsGroup("Remove completed torrents from the queue") {
             if draft.limitSeeding {
-                SettingRow("Remove at target ratio", "Clear the completed torrent from the queue. Keep all downloaded files.") {
+                SettingRow("At the target ratio", "Downloaded files stay on disk.") {
                     Toggle("Remove at ratio", isOn: $draft.cleanup.removeAtRatio).labelsHidden().toggleStyle(.switch)
                 }
                 Divider()
             }
-            SettingRow("Remove after seeding", "Counts actual seeding time across restarts. Files stay on disk.") {
+            SettingRow("After a set time", "Only time spent seeding counts. Downloaded files stay on disk.") {
                 Toggle("Remove after seeding", isOn: Binding(get: { draft.cleanup.minutes > 0 },
                     set: { draft.cleanup.minutes = $0 ? 120 : 0 })).labelsHidden().toggleStyle(.switch)
             }
@@ -257,6 +258,9 @@ struct Preferences: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder private var appearance: some View {
         SettingsGroup("Dock icon") {
             SettingRow("Active download badge", "Count downloading torrents and Usenet jobs.") {
                 Toggle("Active download badge", isOn: $draft.dock.badge).labelsHidden().toggleStyle(.switch)
@@ -305,19 +309,13 @@ struct Preferences: View {
                 Toggle("Copy completed media", isOn: $draft.automatic).labelsHidden().toggleStyle(.switch)
             }
         }
-        SettingsGroup("Organize existing downloads") {
-            SettingRow("Organize completed torrents", "Copy wanted media and subtitles from finished transfers. Skip previous imports and leave originals for seeding.") {
-                Button("Organize Now") { model.organizeCompleted() }
-                    .disabled(!model.online || draft != saved || (draft.movies.isEmpty && draft.shows.isEmpty) || model.processingMedia)
-            }
-            Divider()
-            SettingRow("Other media", "Preview files from an existing show or movie folder, including local Usenet downloads.") {
-                Button("Review Folder…") { reviewing = true }
-                    .disabled(!model.online || draft != saved || (draft.movies.isEmpty && draft.shows.isEmpty))
-            }
-            if let status = model.mediaStatus {
-                Divider()
-                Text(status).font(.callout).foregroundStyle(Color.supporting).padding(.vertical, 12)
+        SettingsGroup("Existing downloads") {
+            SettingRow("Review and organise", "Check for finished downloads, duplicate files and folder names.") {
+                Button("Open Organise") {
+                    model.showOrganiser = true
+                    openWindow(id: "main")
+                    dismiss()
+                }.disabled(!model.online || draft != saved)
             }
         }
         if draft.automatic && draft.movies.isEmpty && draft.shows.isEmpty {
@@ -413,6 +411,54 @@ struct SettingRow<Accessory: View>: View {
             }
             Spacer(minLength: 2)
             accessory
+        }.padding(.vertical, 14)
+    }
+}
+
+private struct FileTypeOptions: View {
+    @Binding var value: String
+    @Binding var editing: Bool
+
+    private enum Preset: String, CaseIterable {
+        case media = "All media and NFO"
+        case video = "Video and subtitles"
+        case audio = "Audio"
+        var extensions: String {
+            switch self {
+            case .media: AllowedFileTypes.media
+            case .video: "mkv, mp4, m4v, avi, mov, webm, ts, m2ts, srt, vtt, ass, ssa, sub, idx, sup"
+            case .audio: "aac, flac, m4a, m4b, mp3, ogg, opus, wav"
+            }
+        }
+    }
+
+    var body: some View {
+        let types = AllowedFileTypes(value)
+        let current = Preset.allCases.first { AllowedFileTypes($0.extensions) == types }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Download").fontWeight(.medium)
+                Spacer()
+                Menu(current?.rawValue ?? "Custom") {
+                    ForEach(Preset.allCases, id: \.self) { preset in
+                        Button(preset.rawValue) { value = preset.extensions; editing = false }
+                    }
+                    Divider()
+                    Button("Customise…") { editing = true }
+                }.fixedSize()
+            }
+            DisclosureGroup("Allowed extensions (\(types?.extensions.count ?? 0))", isExpanded: $editing) {
+                TextField("mkv, mp4, srt", text: $value, axis: .vertical)
+                    .accessibilityLabel("Allowed extensions")
+                    .lineLimit(2...5).textFieldStyle(.roundedBorder).padding(.top, 7)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if types == nil {
+                Label("Separate extensions with commas or spaces. Leave out wildcards and paths.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red).font(.callout)
+            } else {
+                Text("If no files match, the torrent pauses so you can choose files.")
+                    .font(.callout).foregroundStyle(Color.supporting)
+            }
         }.padding(.vertical, 14)
     }
 }

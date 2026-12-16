@@ -21,7 +21,7 @@ struct Inspector: View {
                 if item.transfer.job != nil { Text("· SABnzbd").font(.caption) }
                 Spacer()
                 if item.transfer.job == nil {
-                    Button(item.grab == nil ? "Match…" : "Fix Match…") { matching = true }
+                    Button(item.grab == nil ? "Match Title…" : "Edit Match…") { matching = true }
                         .buttonStyle(.link)
                         .sheet(isPresented: $matching) {
                             MatchEditor(model: model, name: item.transfer.name,
@@ -30,8 +30,8 @@ struct Inspector: View {
                             }
                         }
                 }
-                Button("Close", systemImage: "xmark", action: close)
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Color.supporting).help("Hide inspector")
+                Button("Close", systemImage: "xmark.circle.fill", action: close)
+                    .labelStyle(.iconOnly).buttonStyle(.plain).frame(width: 22, height: 26).foregroundStyle(Color.supporting).help("Hide transfer details")
             }.padding(.horizontal, 18).frame(height: 34)
             Divider()
             HStack(spacing: 13) {
@@ -116,8 +116,12 @@ struct Inspector: View {
             if let problem = model.sab.problem { Text(problem).foregroundStyle(.orange) }
             if let base = model.sab.base { Link("Open SABnzbd", destination: base) }
             Divider()
-            Text(job.filename).textSelection(.enabled)
-            Text(job.id).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(Color.supporting)
+            DisclosureGroup("Source details") {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text(job.filename).textSelection(.enabled)
+                    Text(job.id).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(Color.supporting)
+                }.padding(.top, 8)
+            }
         }.font(.callout.monospacedDigit()).padding(.horizontal, 18).padding(.bottom, 18)
     }
 
@@ -132,15 +136,18 @@ struct Inspector: View {
                 stat("Size", bytes(t.sizeWhenDone))
             }
             if t.status == 4 { stat("Time left", t.remaining) }
-            HStack {
-                Label(rate(t.rateDownload), systemImage: "arrow.down").foregroundStyle(Color.oceanInk)
-                Spacer()
-                Label(rate(t.rateUpload), systemImage: "arrow.up").foregroundStyle(Color.sea)
-            }.fontWeight(.medium)
-            HStack {
-                stat("Peers", String(t.peersConnected))
-                Divider().padding(.horizontal, 7)
-                stat("Ratio", t.uploadRatio < 0 ? "—" : String(format: "%.2f", t.uploadRatio))
+            if t.rateDownload > 0 || t.rateUpload > 0 {
+                HStack {
+                    if t.rateDownload > 0 {
+                        Label(rate(t.rateDownload), systemImage: "arrow.down").foregroundStyle(Color.oceanInk)
+                            .accessibilityLabel("Download speed " + rate(t.rateDownload))
+                    }
+                    Spacer()
+                    if t.rateUpload > 0 {
+                        Label(rate(t.rateUpload), systemImage: "arrow.up").foregroundStyle(Color.sea)
+                            .accessibilityLabel("Upload speed " + rate(t.rateUpload))
+                    }
+                }.fontWeight(.medium)
             }
             Divider()
             HStack {
@@ -163,13 +170,9 @@ struct Inspector: View {
             Button {
                 NSWorkspace.shared.open(URL(fileURLWithPath: t.downloadDir))
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "folder")
-                    Text((t.downloadDir as NSString).abbreviatingWithTildeInPath)
-                        .lineLimit(1).truncationMode(.middle)
-                }.foregroundStyle(Color.oceanInk)
+                Label("Open Download Folder", systemImage: "folder").foregroundStyle(Color.oceanInk)
             }.buttonStyle(.plain).help(t.downloadDir)
-            if item.kind != .other {
+            if t.complete && item.kind != .other {
                 if model.destination(item).isEmpty {
                     Button("Choose Media Folders…") {
                         model.preferences = .folders
@@ -182,8 +185,11 @@ struct Inspector: View {
                     }.controlSize(.small).disabled(!t.complete || model.isOrganizing)
                 }
             }
-            DisclosureGroup("Source details") {
+            DisclosureGroup("Transfer details") {
                 VStack(alignment: .leading, spacing: 9) {
+                    stat("Connected peers", String(t.peersConnected))
+                    stat("Upload ratio", t.uploadRatio < 0 ? "—" : String(format: "%.2f", t.uploadRatio))
+                    Text(t.downloadDir).foregroundStyle(Color.supporting).textSelection(.enabled)
                     Text(t.name).textSelection(.enabled)
                     if let grab = item.grab {
                         ForEach(grab.ids.keys.sorted(), id: \.self) { key in
@@ -236,7 +242,7 @@ private struct TorrentFiles: View {
                     }
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
-                    Menu("Select") {
+                    Menu("File Selection") {
                         if !query.isEmpty {
                             Button("Download Matches (\(matches.count))") { change(matches, wanted: true) }.disabled(matches.isEmpty)
                             Button("Skip Matches (\(matches.count))") { change(matches, wanted: false) }.disabled(matches.isEmpty)
@@ -258,7 +264,7 @@ private struct TorrentFiles: View {
                                 Button("Skip") { change(group, wanted: false) }
                             }
                         }
-                    }.fixedSize().accessibilityLabel("Select files by type")
+                    }.fixedSize().accessibilityLabel("Select files by type").help("Select or skip files by type, search or all at once")
                 }
                 Text(selected.isEmpty ? "Select files, then resume the torrent." : "Uncheck to skip. Files already on disk are kept.")
                     .font(.callout).foregroundStyle(Color.supporting)
@@ -338,11 +344,18 @@ struct AddView: View {
     @State private var match: MediaMatch?
     @State private var matching = false
     @State private var paused = false
+    @State private var showTypes = false
+    @State private var editLink = false
     @State private var file: URL?
     @FocusState private var editing: Bool
 
     private var release: String { file?.deletingPathExtension().lastPathComponent ?? ReleaseHint.magnetName(magnet) }
     private var magnet: String { model.addInput.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var validLink: Bool {
+        guard magnet.lowercased().hasPrefix("magnet:?"),
+              let items = URLComponents(string: magnet)?.queryItems else { return false }
+        return items.contains { $0.name.lowercased() == "xt" && ($0.value?.lowercased().hasPrefix("urn:") == true) }
+    }
 
     private func description(_ hint: ReleaseHint, kind: LibraryKind) -> String {
         var parts = [match == nil ? "Detected" : "Matched", kind.title]
@@ -363,7 +376,7 @@ struct AddView: View {
                 Image(systemName: "arrow.down.circle.fill").font(.system(size: 36)).foregroundStyle(Color.ocean.gradient)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Add Torrent").font(.title2.bold())
-                    Text("Use a magnet link or choose a torrent file.").foregroundStyle(Color.supporting)
+                    Text("Paste a magnet link or choose a .torrent file.").foregroundStyle(Color.supporting)
                 }
             }
             HStack {
@@ -372,6 +385,10 @@ struct AddView: View {
                     Spacer()
                     Button("Clear file", systemImage: "xmark.circle.fill") { self.file = nil; editing = true }
                         .labelStyle(.iconOnly).buttonStyle(.plain)
+                } else if validLink && !editLink && !editing {
+                    Label("Magnet link", systemImage: "link").foregroundStyle(Color.oceanInk)
+                    Spacer()
+                    Button("Edit Link") { editLink = true; editing = true }.buttonStyle(.link)
                 } else {
                     TextField("Paste a magnet link", text: $model.addInput).focused($editing)
                         .textFieldStyle(.roundedBorder).controlSize(.large)
@@ -379,12 +396,16 @@ struct AddView: View {
                 Button("Choose File…") {
                     let panel = NSOpenPanel()
                     if let torrent = UTType(filenameExtension: "torrent") { panel.allowedContentTypes = [torrent] }
-                    if panel.runModal() == .OK { file = panel.url }
+                    if panel.runModal() == .OK { file = panel.url; model.addInput = "" }
                 }.controlSize(.large)
+            }
+            if file == nil && !magnet.isEmpty && !validLink {
+                Label("Paste the complete magnet link, including its torrent ID.", systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(Color.supporting)
             }
             ChoiceStrip(selection: $category, options: [.init("", "Automatic")] +
                         LibraryKind.allCases.map { .init($0.rawValue, $0.title, $0.symbol) })
-            if file != nil || magnet.lowercased().hasPrefix("magnet:?") {
+            if file != nil || validLink {
                 let hint = ReleaseHint(release)
                 let kind = match?.kind ?? LibraryKind(rawValue: category) ?? hint.kind
                 HStack(spacing: 12) {
@@ -395,7 +416,7 @@ struct AddView: View {
                     }
                     Spacer()
                     if match != nil { Button("Reset") { match = nil; category = "" }.buttonStyle(.link) }
-                    Button(match == nil ? "Match…" : "Edit…") { matching = true }
+                    Button(match == nil ? "Match Title…" : "Edit Match…") { matching = true }
                 }.padding(12).background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
                 .sheet(isPresented: $matching) {
                     MatchEditor(model: model, name: release, initial: match, preferred: LibraryKind(rawValue: category)) {
@@ -404,29 +425,48 @@ struct AddView: View {
                     }
                 }
             }
-            if model.filterFiles {
-                Label("Only allowed file types will download. Change individual choices in Files.", systemImage: "line.3.horizontal.decrease.circle")
-                    .font(.callout).foregroundStyle(Color.supporting).fixedSize(horizontal: false, vertical: true)
-            }
-            Toggle(file == nil ? "Start paused" : "Start paused and choose files", isOn: $paused)
-            Label(model.downloadPath, systemImage: "folder")
-                .font(.callout).foregroundStyle(Color.supporting).lineLimit(1).truncationMode(.middle)
-            Divider()
             HStack {
+                Toggle(file == nil ? "Start paused" : "Choose files before downloading", isOn: $paused)
+                Spacer()
+                if model.filterFiles {
+                    Button("File types", systemImage: "line.3.horizontal.decrease.circle") { showTypes.toggle() }
+                        .buttonStyle(.link)
+                        .popover(isPresented: $showTypes) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Allowed file types").font(.headline)
+                                Text(model.allowedTypes).textSelection(.enabled)
+                                Text("To change individual files, select the torrent and open Files.")
+                                    .foregroundStyle(Color.supporting)
+                            }.frame(width: 260).padding(16)
+                        }
+                }
+            }
+            if file == nil && validLink && paused {
+                Text("Resume the magnet to load its file list.").font(.callout).foregroundStyle(Color.supporting)
+            }
+            Divider()
+            HStack(spacing: 10) {
+                Label("Save in " + URL(fileURLWithPath: model.downloadPath, isDirectory: true).lastPathComponent,
+                      systemImage: "folder").font(.callout).foregroundStyle(Color.supporting)
+                    .lineLimit(1).truncationMode(.middle).help(model.downloadPath)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add Torrent") {
+                Button(paused ? "Add Paused" : "Add Torrent") {
                     do {
                         let source: Transmission.Source
                         if let file { source = .torrent(try Data(contentsOf: file)) }
                         else { source = .magnet(magnet) }
                         model.add(source, category: category, paused: paused, chooseFiles: paused && file != nil, match: match)
                     } catch { model.error = error.localizedDescription }
-                }.disabled(!model.online || (file == nil && !magnet.lowercased().hasPrefix("magnet:?")))
+                }.disabled(!model.online || (file == nil && !validLink))
                     .keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width: 490).tint(.ocean).onAppear { editing = true }
-            .onChange(of: model.addInput) { if match != nil { match = nil; category = "" } }
+        }.padding(24).frame(width: 490).tint(.ocean).onAppear { editing = !validLink }
+            .onChange(of: editing) { if !editing { editLink = false } }
+            .onChange(of: model.addInput) { old, new in
+                if validLink && !editLink && new.count - old.count > 20 { editing = false }
+                if match != nil { match = nil; category = "" }
+            }
             .onChange(of: file) { match = nil; category = "" }
             .onChange(of: category) { if category != match?.kind.rawValue { match = nil } }
             .onDisappear { model.addInput = "" }

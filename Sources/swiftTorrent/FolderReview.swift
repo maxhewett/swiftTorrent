@@ -20,8 +20,8 @@ struct FolderReview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("Organize a folder").font(.title2.bold())
-            Text("Choose one movie or series. Episode names and season folders determine where each file belongs.")
+            Text("Review Folder").font(.title2.bold())
+            Text("Choose a folder containing one movie or TV show. Preview where the files will go before copying.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             Group {
                 HStack {
@@ -31,12 +31,21 @@ struct FolderReview: View {
                         panel.canChooseFiles = false
                         if panel.runModal() == .OK, let url = panel.url {
                             folder = url
-                            title = url.lastPathComponent
+                            let hint = ReleaseHint(url.lastPathComponent)
+                            if hint.kind != .other {
+                                kind = hint.kind
+                                title = hint.title
+                                if hint.kind == .movie, let year = hint.year { title += " (\(year))" }
+                            } else {
+                                kind = model.shows.isEmpty ? .movie : .tv
+                                title = url.lastPathComponent
+                            }
                             plan = nil
                             issue = nil
                         }
                     }
-                    Text(folder?.path ?? "No folder selected").lineLimit(1).truncationMode(.middle)
+                    Text(folder?.lastPathComponent ?? "No folder selected").lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(folder == nil ? Color.supporting : .primary).help(folder?.path ?? "")
                 }
                 HStack {
                     Picker("Type", selection: $kind) {
@@ -44,13 +53,15 @@ struct FolderReview: View {
                         Text("Movie").tag(LibraryKind.movie)
                     }.labelsHidden().frame(width: 110)
                     TextField("Library folder name", text: $title)
-                    Button("Preview", action: preview).disabled(folder == nil || title.isEmpty || destination.isEmpty)
                 }
             }.disabled(busy)
-            if destination.isEmpty { Text("Set a destination in Folders first.").foregroundStyle(.orange) }
+            if destination.isEmpty && folder != nil { Text("Choose a destination in Settings → Folders.").foregroundStyle(Color.supporting) }
             if let plan {
-                Text("\(plan.entries.count) files → \(plan.destination.path)")
+                Label("\(plan.entries.count) files in \(plan.destination.lastPathComponent)", systemImage: "folder")
+                    .help(plan.destination.path)
                     .font(.callout.weight(.medium)).lineLimit(2).truncationMode(.middle)
+                Text(plan.destination.path).lineLimit(2).truncationMode(.middle).font(.callout)
+                    .foregroundStyle(Color.supporting).textSelection(.enabled)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 7) {
                         ForEach(plan.entries.indices, id: \.self) { index in
@@ -61,9 +72,13 @@ struct FolderReview: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(height: 155).padding(10).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                 let protected = model.protects(plan)
-                Toggle("Trash newly copied originals after verification", isOn: $recycle)
-                    .disabled(busy || protected)
-                if protected { Text("A torrent uses this location. Originals will stay in place.").font(.caption) }
+                if protected {
+                    Label("Originals stay in this download folder.", systemImage: "lock")
+                        .font(.callout).foregroundStyle(Color.supporting)
+                } else {
+                    Toggle("Move newly copied originals to the Trash after verification", isOn: $recycle)
+                        .disabled(busy)
+                }
             }
             if let issue { Text(issue).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
             Divider()
@@ -74,16 +89,20 @@ struct FolderReview: View {
                     if busy { work?.cancel() } else { dismiss() }
                 }.keyboardShortcut(.cancelAction)
                 if let plan {
-                    Button("Organize") {
+                    Button(recycle && !model.protects(plan) ? "Copy and Verify…" : "Copy Files") {
                         if recycle && !model.protects(plan) { confirm = true }
                         else { apply(plan, trash: false) }
                     }.buttonStyle(.borderedProminent).disabled(busy)
+                } else {
+                    Button("Preview Files", action: preview).buttonStyle(.borderedProminent)
+                        .disabled(folder == nil || title.isEmpty || destination.isEmpty || busy)
                 }
             }
         }
         .frame(width: 500).padding(24)
         .onChange(of: title) { plan = nil }
         .onChange(of: kind) { plan = nil }
+        .onChange(of: destination) { plan = nil }
         .onDisappear { work?.cancel() }
         .confirmationDialog("Move verified originals to the Trash?", isPresented: $confirm) {
             Button("Copy and Trash Originals", role: .destructive) {
