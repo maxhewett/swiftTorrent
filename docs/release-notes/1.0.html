@@ -3,27 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>swiftTorrent 1.0</title>
+  <title>Release swiftTorrent 1.0 - Release Notes</title>
   <style>
     :root { color-scheme: light dark; }
-    body { max-width: 42em; margin: 1.5em auto; padding: 0 1em; font: 15px/1.5 -apple-system, sans-serif; }
-    h1 { font-size: 1.5em; }
-    h2 { font-size: 1.1em; }
-    li { margin-bottom: .6em; }
+    body {
+      margin: 0;
+      padding: 32px 20px 48px;
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f4f6f8;
+      color: #0f1720;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 20px 60px rgba(15, 23, 32, 0.10);
+    }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { margin: 0 0 24px; color: #52606d; font-size: 14px; }
+    p { margin: 0 0 16px; }
+    a { color: #0a67a3; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b1015; color: #edf2f7; }
+      main {
+        background: rgba(15, 23, 32, 0.88);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      }
+      .meta { color: #9fb0c2; }
+      a { color: #73c3ff; }
+    }
   </style>
 </head>
 <body>
-  <h1>swiftTorrent 1.0</h1>
-  <p>swiftTorrent now bundles Transmission in the app. It updates the queue less often when idle and organizes completed downloads in the background.</p>
-  <h2>Before updating</h2>
-  <p>Connect your download drives and pause any selective downloads. The new engine can restore saved v1 magnets, download folders, categories and pause choices. It may need peers to retrieve metadata and time to check existing files. Your old queue and resume files stay in place.</p>
-  <p>Pure v2 magnets, file selections and upload totals don’t carry over. Review the file list before resuming selective downloads. The old Web UI has been replaced. Existing local Transmission clients can use their previous port and credentials. Remote clients need a private tunnel.</p>
-  <h2>What’s new</h2>
-  <ul>
-    <li>Manage torrents and jobs from an existing SABnzbd server in Transfers. Use the cloud menu to filter by source or pause the Usenet queue.</li>
-    <li>Connect Sonarr and Radarr for locally cached posters. Expand a TV show to see its seasons and episodes.</li>
-    <li>In Settings → Folders, organize completed torrents or preview a movie or series folder. Multi-season downloads can populate several season folders while the original continues seeding.</li>
-    <li>In Settings → Transfers, choose when to remove seeded torrents from the queue. Downloaded files stay on disk.</li>
-  </ul>
+  <main>
+    <h1>Release swiftTorrent 1.0</h1>
+    <p class="meta">Version 1.0</p>
+    <p>Release swiftTorrent 1.0</p>
+<p>Manage torrents and SABnzbd in one queue, browse Sonarr and Radarr posters, and organise single episodes or entire seasons while seeding. The new Transmission engine reduces background work.</p>
+<p>Before updating, connect download drives and pause selective downloads. Transmission rechecks existing data. Review file selections before resuming. Pure v2 magnets and prior upload totals cannot migrate. Existing local RPC clients keep their port and credentials. Remote clients need a private tunnel.</p>
+    <p><strong>Commit:</strong> <a href="https://github.com/maxhewett/swiftTorrent/commit/535ef80130195b7b6f3fe030801e1d991fe6fed5">535ef80</a></p>
+  </main>
 </body>
 </html>
