@@ -4,10 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0a111e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="swiftTorrent">
+  <link rel="manifest" href="manifest.webmanifest">
   <title>Transfers · swiftTorrent</title>
   <link rel="icon" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="stylesheet" href="app.css">
+  <script src="motion.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -24,15 +30,17 @@
   </main>
   <div id="workspace" hidden>
     <header>
-      <div id="bursts" aria-hidden="true"></div>
-      <div class="wrap">
-        <div class="topbar">
-          <div class="brand"><img class="mark" src="icon.png" alt="">swiftTorrent</div>
+      <div class="wrap topbar">
+          <button id="home" class="brand" aria-label="swiftTorrent, scroll to top"><img class="mark" src="icon.png" alt=""><span>swiftTorrent</span></button>
           <span id="connection" role="status">Connecting</span>
+          <button id="mini" aria-label="Back to live speeds"><span><i data-icon="down"></i><b id="miniDown"></b></span><span><i data-icon="up"></i><b id="miniUp"></b></span></button>
           <label class="search"><i data-icon="search"></i><input type="search" id="search" aria-label="Search transfers" placeholder="Search transfers" autocomplete="off"><kbd>/</kbd></label>
+          <button id="endSearch">Cancel</button>
           <button class="primary" id="new"><i data-icon="plus"></i>Add<span> transfer</span></button>
           <button class="icon" id="options" aria-label="Web UI settings" title="Web UI settings"><i data-icon="settings"></i></button>
-        </div>
+      </div>
+    </header>
+    <main class="wrap" id="main">
         <div class="traffic">
           <div class="rate download"><span><i data-icon="down"></i>Download</span><strong id="down">–</strong></div>
           <div class="rate upload"><span><i data-icon="up"></i>Upload</span><strong id="up">–</strong></div>
@@ -40,28 +48,27 @@
             <svg class="chart" viewBox="0 0 330 64" preserveAspectRatio="none" role="img" aria-label="Recent download and upload speeds">
             <defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
             <path d="M0 16H330 M0 32H330 M0 48H330 M0 64H330" stroke="currentColor" opacity=".1" vector-effect="non-scaling-stroke"/>
-            <path id="area" fill="url(#fill)"/><path id="in" class="curve"/><path id="out" class="curve"/>
+            <path id="area" fill="url(#fill)"/><path id="upArea" fill="url(#fill)" color="#6de7c4"/><path id="in" class="curve"/><path id="out" class="curve"/>
             </svg>
             <span class="point" id="incoming"></span><span class="point" id="outgoing"></span>
             <input type="range" id="scrub" aria-label="Inspect recent transfer speeds" min="0" max="29" value="29">
             <span id="cursor" hidden></span><output id="sample" for="scrub" hidden></output>
           </div>
         </div>
-      </div>
-    </header>
-    <main class="wrap" id="main">
       <div class="heading">
         <h1>Transfers</h1><span id="count"></span>
         <div class="tools">
-          <button id="filters"><i data-icon="filter"></i><span>Filter</span></button>
-          <label class="sort"><i data-icon="sort"></i><span id="order">Activity</span><select id="sort" aria-label="Sort transfers">
+          <button id="find" aria-label="Search transfers"><i data-icon="search"></i><span>Search</span></button>
+          <button id="filters" aria-label="Filter transfers"><i data-icon="filter"></i><span>Filter</span></button>
+          <label class="sort"><i data-icon="sort"></i><span id="order">Activity</span><span class="phoneLabel">Sort</span><select id="sort" aria-label="Sort transfers">
             <option value="activity">Activity</option><option value="newest">Newest</option><option value="name">Name</option>
             <option value="speed">Speed</option><option value="progress">Progress</option><option value="size">Size</option>
           </select></label>
-          <div id="views" role="group" aria-label="View">
+          <button id="quickAdd" class="primary" aria-label="Add transfer"><i data-icon="plus"></i><span>Add</span></button>
+        </div>
+        <div id="views" role="group" aria-label="View">
             <button class="icon" id="grid" aria-label="Gallery view" title="Gallery"><i data-icon="grid"></i></button>
             <button class="icon" id="list" aria-label="List view" title="List"><i data-icon="list"></i></button>
-          </div>
         </div>
       </div>
       <nav aria-label="Transfer status" id="tabs"></nav>
@@ -71,24 +78,33 @@
       <div id="empty" hidden><i data-icon="tray"></i><h2></h2><p></p><button class="primary"></button></div>
     </main>
   </div>
-  <dialog id="settings">
-    <div class="bar"><h2>Web UI</h2><button class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <div class="bar"><h2 id="settingsTitle">Web UI</h2><button class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
     <label class="check"><input type="checkbox" id="reduce"> Reduce motion</label>
     <label class="check"><input type="checkbox" id="compact"> Compact header</label>
     <button id="sabQueue" hidden></button>
     <div class="actions"><button id="logout">Sign out</button><button class="primary close">Done</button></div>
   </dialog>
-  <dialog id="filterPanel">
+  <dialog id="filterPanel" aria-labelledby="filterPanelTitle">
     <form id="filterForm">
-      <div class="bar"><h2>Filter transfers</h2><button type="button" class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
-      <label>Source<select name="source"><option value="">All sources</option><option>Torrent</option><option>Usenet</option></select></label>
-      <label>Category<select name="kind"><option value="">All categories</option><option value="movie">Movies</option><option value="tv">TV shows</option><option value="other">Other</option></select></label>
+      <div class="bar"><h2 id="filterPanelTitle">Filter transfers</h2><button type="button" class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+      <fieldset><legend>Source</legend><div class="choices">
+        <label><input type="radio" name="source" value="" checked>All</label>
+        <label><input type="radio" name="source" value="Torrent"><i data-icon="torrent"></i>Torrent</label>
+        <label><input type="radio" name="source" value="Usenet"><i data-icon="usenet"></i>Usenet</label>
+      </div></fieldset>
+      <fieldset><legend>Category</legend><div class="choices">
+        <label><input type="radio" name="kind" value="" checked>All</label>
+        <label><input type="radio" name="kind" value="movie">Movies</label>
+        <label><input type="radio" name="kind" value="tv">TV shows</label>
+        <label><input type="radio" name="kind" value="other">Other</label>
+      </div></fieldset>
       <div class="actions"><button type="reset">Reset</button><button class="primary">Apply filters</button></div>
     </form>
   </dialog>
-  <dialog id="add">
+  <dialog id="add" aria-labelledby="addTitle">
     <form id="addForm">
-      <div class="bar"><h2>Add transfer</h2><button class="icon close" type="button" aria-label="Close"><i data-icon="close"></i></button></div>
+      <div class="bar"><h2 id="addTitle">Add transfer</h2><button class="icon close" type="button" aria-label="Close"><i data-icon="close"></i></button></div>
       <label>Magnet link<input name="magnet" type="text" placeholder="magnet:?xt=urn:btih:…" autocomplete="off"></label>
       <label class="drop"><i data-icon="tray"></i><span id="fileLabel"></span><input name="file" type="file"></label>
       <label>Category<select name="category"><option value="">Automatic</option><option value="movie">Movies</option><option value="tv">TV shows</option><option value="other">Other</option></select></label>
@@ -97,8 +113,13 @@
       <div class="actions"><button type="button" class="close">Cancel</button><button class="primary">Add transfer</button></div>
     </form>
   </dialog>
-  <dialog id="detail" aria-label="Transfer details"><button class="icon close" aria-label="Close"><i data-icon="close"></i></button><div id="info"></div></dialog>
-  <dialog id="confirm"><h2></h2><p></p><div class="actions"><button class="close">Cancel</button><button id="proceed"></button></div></dialog>
+  <dialog id="detail" aria-label="Transfer details">
+    <div class="sheet">
+      <div class="handle"><button class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+      <div id="info"></div>
+    </div>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirmTitle"><h2 id="confirmTitle"></h2><p></p><div class="actions"><button class="close">Cancel</button><button id="proceed"></button></div></dialog>
   <div id="toast" role="status" popover="manual"></div>
   <div id="dropZone" hidden>Drop to add a transfer</div>
   <noscript>Enable JavaScript to manage transfers.</noscript>

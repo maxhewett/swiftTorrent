@@ -9,6 +9,8 @@ A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and late
 3. Use **Add Torrent** (⌘N) for magnets and files, or drop a torrent file onto the queue to start it immediately. Under **Filter by type**, click Movies, TV Shows or Other. Click again to clear it. Combine this with an activity or search with ⌘F. Activity counts reflect the selected type. Use the × beside the category in the queue heading to clear it without resetting search or activity. Select a transfer to inspect its progress, priority, category or wanted files. Toggle the inspector with ⌘I. Removing a transfer from the Mac app keeps the files.
 4. Follow the [Sonarr and Radarr setup guide](docs/arr-integration.md) for the native Transmission connection and optional On Grab metadata.
 
+The Dock icon shows download and upload speeds and a badge with the number of active downloads. Both include SABnzbd when connected. In **Settings → Transfers → Dock icon** you can hide the badge or overlay, pick one speed or the estimated time remaining, and change the style. swiftTorrent reuses your Dock preferences from 0.35.
+
 ## Web UI
 
 On this Mac choose **Window → Open Web UI**. The app opens a signed-in browser tab. The dashboard listens only on this Mac by default, normally at `http://127.0.0.1:18181/`. If an earlier client uses that port, the dashboard uses 18182.
@@ -20,6 +22,10 @@ To use a phone or another computer on your home network, keep swiftTorrent runni
 3. To stop sharing, set **Share on** to **Off**. Use **Reset Key** to revoke every browser’s access. If the Mac’s address changes, refresh the addresses and select the new one.
 
 Use only on a trusted network. HTTP transmits the access key and queue data without encryption. Anyone with the key and network access can manage your downloads. Never forward the port to the internet. The browser does not need your Transmission password or media server API keys.
+
+On iPhone, open the address in Safari and choose **Share → Add to Home Screen**. Enable **Open as Web App** if offered. Open swiftTorrent from the Home Screen and enter the key there if prompted. The Mac and home network connection are still required.
+
+Scroll down to keep live rates and status filters at the top. Tap the app name to return to the graph. On touch screens, the bottom bar holds search, filters, sorting and Add. Swipe the status row sideways for more filters. On narrow screens, drag a sheet down by its handle to close it.
 
 Choose gallery or list, select a show to see its seasons and episodes, or filter by source or category. Drag across the graph to inspect recent samples. Use **Add transfer** for a magnet or a single torrent file, or an NZB when SABnzbd is connected. The file limit is 8 MiB. Removing a job keeps the downloaded files. Web settings include compact mode, reduced motion and controls for the entire SABnzbd queue.
 

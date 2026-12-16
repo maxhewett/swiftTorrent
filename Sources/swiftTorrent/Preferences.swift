@@ -13,6 +13,7 @@ struct TransferSettings: Equatable {
     var target = "2"
     var cleanup = SeedCleanup()
     var reduceMotion = false
+    var dock: DockSettings
 
     var ratio: Double? {
         guard limitSeeding else { return 0 }
@@ -24,6 +25,7 @@ struct TransferSettings: Equatable {
     var canSave: Bool { !downloads.isEmpty && ratio != nil && (!automatic || !movies.isEmpty || !shows.isEmpty) }
 
     @MainActor init(_ model: ClientModel) {
+        dock = model.dock.settings
         downloads = model.downloadPath
         movies = model.movies
         shows = model.shows
@@ -219,6 +221,34 @@ struct Preferences: View {
                 Divider()
                 SettingRow("Seeding time", "If both rules are on, the first one reached clears the torrent.") {
                     Stepper("\(draft.cleanup.minutes) min", value: $draft.cleanup.minutes, in: 1...525600, step: 15)
+                }
+            }
+        }
+        SettingsGroup("Dock icon") {
+            SettingRow("Active download badge", "Count downloading torrents and Usenet jobs.") {
+                Toggle("Active download badge", isOn: $draft.dock.badge).labelsHidden().toggleStyle(.switch)
+            }
+            Divider()
+            SettingRow("Transfer overlay", "Show current speeds or time remaining.") {
+                Toggle("Transfer overlay", isOn: $draft.dock.overlay).labelsHidden().toggleStyle(.switch)
+            }
+            if draft.dock.overlay {
+                Divider()
+                SettingRow("Overlay content", "Use the combined speeds of all transfers.") {
+                    Picker("Overlay content", selection: $draft.dock.metric) {
+                        Text("Download and upload").tag(DockReading.Metric.both)
+                        Text("Download").tag(DockReading.Metric.download)
+                        Text("Upload").tag(DockReading.Metric.upload)
+                        Text("Time remaining").tag(DockReading.Metric.eta)
+                    }.labelsHidden().frame(width: 190)
+                }
+                Divider()
+                SettingRow("Overlay style", "Automatic follows the Mac’s appearance.") {
+                    Picker("Overlay style", selection: $draft.dock.style) {
+                        ForEach(DockSettings.Style.allCases, id: \.self) { style in
+                            Text(style == .auto ? "Automatic" : style.rawValue.capitalized).tag(style)
+                        }
+                    }.labelsHidden().frame(width: 190)
                 }
             }
         }

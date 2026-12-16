@@ -1,0 +1,11 @@
+{
+  "id": "/",
+  "name": "swiftTorrent",
+  "short_name": "swiftTorrent",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a111e",
+  "theme_color": "#0a111e",
+  "icons": [{ "src": "/icon.png", "type": "image/png", "sizes": "256x256" }]
+}

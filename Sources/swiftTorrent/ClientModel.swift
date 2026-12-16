@@ -12,24 +12,31 @@ final class ClientModel {
     let artwork = Artwork()
     let sab = SABModel()
     let web = WebDashboard()
+    let dock = DockDisplay()
+    @ObservationIgnored private var torrentReading = DockReading()
     @ObservationIgnored private var lastBrowserRead = ContinuousClock.now - .seconds(60)
-    @ObservationIgnored private var browserRefresh: Task<Void, Never>?
+    @ObservationIgnored private var backgroundSAB: Task<Void, Never>?
 
     func webActivity() {
         let first = lastBrowserRead.duration(to: .now) > .seconds(15)
         lastBrowserRead = .now
         if first && !NSApp.occlusionState.contains(.visible) { wake() }
-        // A closed queue window stops its SwiftUI tasks. Use the same SAB snapshot
-        // for all browsers and keep a slow server out of the dashboard response.
-        guard browserRefresh == nil, sab.needsRefresh else { return }
-        browserRefresh = Task { [weak self] in
+        refreshBackgroundSAB()
+    }
+
+    // The queue window can be closed while the Dock and web UI are still in use.
+    // Reuse the refresh timer and never block Transmission on the Usenet server.
+    private func refreshBackgroundSAB() {
+        guard backgroundSAB == nil, sab.needsRefresh else { return }
+        backgroundSAB = Task { [weak self] in
             guard let self else { return }
-            defer { self.browserRefresh = nil }
+            defer { self.backgroundSAB = nil }
             await sab.restore()
             guard sab.base != nil, sab.needsRefresh, !Task.isCancelled else { return }
             let previous = sab.snapshot
             await sab.refresh()
             if previous != sab.snapshot { await reloadSAB() }
+            else { updateDock() }
         }
     }
 
@@ -106,7 +113,15 @@ final class ClientModel {
         }
     }
 
+    private func updateDock() {
+        guard !shuttingDown else { return }
+        var reading = online ? torrentReading : DockReading()
+        if let queue = sab.snapshot, sab.problem == nil { reading.includeUsenet(queue) }
+        dock.update(reading)
+    }
+
     func reloadSAB() async {
+        updateDock()
         guard let snapshot = sab.snapshot else {
             usenetItems = []
             publish()
@@ -282,7 +297,7 @@ final class ClientModel {
         server?.stop()
         oldServer?.stop()
         web.stop()
-        browserRefresh?.cancel()
+        backgroundSAB?.cancel()
         mediaWorker?.cancel()
         for _ in 0..<80 where commandsInFlight > 0 {
             try? await Task.sleep(for: .milliseconds(50))
@@ -298,14 +313,13 @@ final class ClientModel {
         do {
             let checkTime = cleanup.minutes > 0 && lastSeedCheck.duration(to: .now) >= .seconds(60)
             let transfers = try await engine.rpc.transfers(includeSeedTime: checkTime)
+            torrentReading = transfers.reduce(into: DockReading()) { $0.includeTorrent($1) }
             if checkTime { lastSeedCheck = .now }
             // Reuse the queue snapshot. Rapid actions do not advance the graph.
             if lastSample.duration(to: .now) >= .seconds(1) {
                 lastSample = .now
-                let rates = transfers.reduce(into: Bandwidth(down: sab.problem == nil ? sab.snapshot?.bytesPerSecond ?? 0 : 0)) { total, transfer in
-                    total.down += transfer.rateDownload
-                    total.up += transfer.rateUpload
-                }
+                let sabRate = sab.problem == nil ? sab.snapshot?.bytesPerSecond ?? 0 : 0
+                let rates = Bandwidth(down: torrentReading.download + sabRate, up: torrentReading.upload)
                 if rates != Bandwidth() || samples.contains(where: { $0 != Bandwidth() }) {
                     samples = Array(samples.suffix(29)) + [rates]
                 }
@@ -336,11 +350,15 @@ final class ClientModel {
         }
         busy = false
         guard !shuttingDown else { return }
+        updateDock()
         let visible = NSApp.occlusionState.contains(.visible)
         if isolated {
             let matched = items.count { $0.transfer.job != nil && $0.grab != nil }
             let line = "Profile refresh: \(items.count) rows, visible=\(visible), online=\(online), SAB matches=\(matched)\n"
             FileHandle.standardError.write(Data(line.utf8))
+        }
+        if !visible && (dock.settings.overlay || dock.settings.badge) && sab.base != nil {
+            refreshBackgroundSAB()
         }
         let browser = lastBrowserRead.duration(to: .now) < .seconds(15)
         let seconds = pending ? 0 : !online ? 10 : !visible && !browser ? 12 : torrentItems.contains { $0.transfer.active } ? 2 : 6
@@ -437,6 +455,9 @@ final class ClientModel {
         defaults.set(cleanup.removeAtRatio, forKey: "cleanupAtRatio")
         defaults.set(cleanup.minutes, forKey: "cleanupMinutes")
         defaults.set(draft.reduceMotion, forKey: "reduceMotion")
+        dock.settings = draft.dock
+        draft.dock.save(defaults)
+        updateDock()
         if autoCopy { scheduleImports() }
         wake()
     }

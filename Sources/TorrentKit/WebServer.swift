@@ -80,7 +80,8 @@ private final class WebRequest: @unchecked Sendable {
     var length: Int?
     private var previous: String?
     static let assets = ["index.html":"text/html; charset=utf-8", "app.css":"text/css",
-                         "app.js":"text/javascript", "icon.png":"image/png"]
+                         "app.js":"text/javascript", "motion.js":"text/javascript",
+                         "manifest.webmanifest":"application/manifest+json", "icon.png":"image/png"]
 
     init(connection: NWConnection, root: URL, key: String, handle: @escaping WebServer.Handler) {
         self.connection = connection

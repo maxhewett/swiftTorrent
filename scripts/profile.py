@@ -200,6 +200,8 @@ def profile(app, root, seed):
 
     assert b"swiftTorrent" in dashboard("/", authenticated=False)
     assert b"api/state" in dashboard("/app.js", authenticated=False)
+    assert dashboard("/motion.js", authenticated=False)
+    assert json.loads(dashboard("/manifest.webmanifest", authenticated=False))["display"] == "standalone"
     dashboard("/api/state", authenticated=False, expected=401)
     dashboard("/dashboard.key", expected=404)
     dashboard("/transmission/rpc", {}, expected=404)

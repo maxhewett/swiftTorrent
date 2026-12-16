@@ -108,3 +108,26 @@ private func demoQueue(paused: Bool = false) throws -> SABQueue {
     let film = try await films.queueMetadata()["sabnzbd_nzo_film"]
     #expect(film?.mediaID == 5 && film?.year == 1999 && film?.ids["tmdbid"] == "88")
 }
+
+@Test func dockReadingCountsOnlyDownloadsAndAvoidsDoubleCountingUsenet() throws {
+    var dock = DockReading()
+    #expect(dock.lines(.eta).1 == "Waiting…")
+    for status in [0, 2, 3, 6] {
+        dock.includeTorrent(try fixture("t", status: status, progress: 0.5, up: status == 6 ? 1024 : 0))
+    }
+    #expect(dock.count == 0)
+    dock.includeUsenet(try demoQueue(paused: true))
+    #expect(dock.count == 0 && dock.download == 0)
+    let queue = try demoQueue()
+    dock.includeUsenet(queue)
+    for row in queue.transfers { dock.includeTorrent(row) }
+    #expect(dock.lines(.eta).1 == "2m")
+    dock.includeTorrent(try fixture("d", status: 4, progress: 0.4, down: 524_288))
+    #expect(dock.count == 2)
+    #expect(dock.lines(.both).0 == "↓ 1.5M/s")
+    #expect(dock.lines(.both).1 == "↑ 1K/s")
+    #expect(dock.lines(.upload).0 == "↑ 1K/s")
+    #expect(dock.lines(.download).1 == nil)
+    #expect(DockReading.rate(1023) == "1023B")
+    #expect(DockReading.rate(1_073_741_824) == "1.0G")
+}
