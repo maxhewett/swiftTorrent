@@ -17,6 +17,11 @@ public enum QueueActivity: String, CaseIterable, Sendable {
 }
 
 public struct TransferFilter: Equatable, Sendable {
+    public enum Source: String, Sendable { case torrent = "Torrent", usenet = "Usenet" }
+    public var source: Source?
+    public func matchesSource(_ item: Item) -> Bool {
+        source == nil || source == (item.transfer.job == nil ? .torrent : .usenet)
+    }
     public var activity = QueueActivity.all
     public var category: LibraryKind?
     public var search = ""
@@ -28,7 +33,7 @@ public struct TransferFilter: Equatable, Sendable {
     }
 
     public func matches(_ item: Item) -> Bool {
-        matchesCategory(item) && activity.matches(item) &&
+        matchesSource(item) && matchesCategory(item) && activity.matches(item) &&
             (search.isEmpty || item.title.localizedCaseInsensitiveContains(search) ||
              item.transfer.name.localizedCaseInsensitiveContains(search) ||
              item.detail.localizedCaseInsensitiveContains(search) ||

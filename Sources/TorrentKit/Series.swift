@@ -54,7 +54,7 @@ public struct Series: Identifiable, Sendable {
         public let number: Int?
         public let items: [Item]
         public var title: String {
-            guard let number else { return "Unspecified season" }
+            guard let number else { return items.contains { $0.packSeasons.count > 1 } ? "Season packs" : "Unspecified season" }
             return number == 0 ? "Specials" : "Season \(number)"
         }
     }

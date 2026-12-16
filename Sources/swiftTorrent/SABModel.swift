@@ -1,6 +1,8 @@
 import AppKit
 import Observation
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 import UniformTypeIdentifiers
 
 @MainActor @Observable

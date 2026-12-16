@@ -1,15 +1,21 @@
-# swiftTorrent Next
+# swiftTorrent
 
 A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and later. The SwiftUI app manages a private Transmission 4.1.5 process. The engine, libraries, web client and Sonarr and Radarr scripts ship inside one app. No separate service or package manager is required at runtime.
 
-## Try the beta
+## Get started
 
-1. Unzip `swiftTorrent-Next.zip` and open `swiftTorrent Next.app`. This local build is ad hoc signed. It has no notarization or automatic updates.
-2. Open **Settings → Transfers** to choose the download limit and seed ratio. Set the download location in **Settings → Folders** and select **Save Changes**. The default is `~/Downloads/swiftTorrent Next`.
+1. Unzip `swiftTorrent.zip` and open `swiftTorrent.app`. The swiftTorrent menu includes **Check for Updates…** and stable and beta update channels.
+2. Open **Settings → Transfers** to choose the download limit and seed ratio. Set the download location in **Settings → Folders** and select **Save Changes**. The default is `~/Downloads/swiftTorrent`.
 3. Use **Add Torrent** (⌘N) for magnets and files, or drop a torrent file onto the queue to start it immediately. Under **Filter by type**, click Movies, TV Shows or Other. Click again to clear it. Combine this with an activity or search with ⌘F. Activity counts reflect the selected type. Use the × beside the category in the queue heading to clear it without resetting search or activity. Select a transfer to inspect its progress, priority, category or wanted files. Toggle the inspector with ⌘I. Removing a transfer from the Mac app keeps the files.
 4. Follow the [Sonarr and Radarr setup guide](docs/arr-integration.md) for the native Transmission connection and optional On Grab metadata.
 
-The beta keeps its own engine state, password and metadata in `~/Library/Application Support/swiftTorrent Next`. It does not import the 0.35 queue, settings or partially downloaded data. Keep the two clients in separate download directories. Avoid having both clients manage the same release. Quitting Next shuts down its private engine.
+## Upgrading from 0.35
+
+Keep your download drives connected and quit any earlier beta before opening the update. swiftTorrent keeps its original bundle identifier and uses `~/Library/Application Support/swiftTorrent`. An existing beta engine directory is reused in place. The engine stops when you quit.
+
+On first launch swiftTorrent reads the old queue, save paths, categories, pause choices, media hints, import history and compatible folder and seeding settings. It keeps the old files. Previously imported hashes are recorded so removing a torrent won't bring it back on the next launch. Missing directories are retried at startup. The app reports how many transfers it couldn't restore.
+
+Transmission starts with the saved v1 magnets. It may need peers to fetch metadata and must verify existing data. Libtorrent resume data, per-file priorities, skipped-file choices and previous upload statistics don't transfer. Review selective downloads before resuming. Pure v2 magnets can't be restored by this importer. The old web interface has been replaced. See the [local client compatibility notes](docs/arr-integration.md#connect-the-download-client).
 
 ## Posters and navigation
 
@@ -27,16 +33,22 @@ The gallery uses static thumbnails and short transitions for user actions. Reduc
 
 1. Open **Settings → SABnzbd**. Enter your existing server URL, including any reverse proxy prefix, and the full API key from **Config → General** in SABnzbd. Use HTTPS outside a trusted network. For the distinction between the full API key and upload-only NZB key, see the [SABnzbd API guide](https://sabnzbd.org/wiki/configuration/5.2/api).
 2. Choose **Test & Save**. The app verifies queue access before storing the URL and key together in macOS Keychain. Redirects are refused, so use the final URL.
-3. Choose **Server queue → SABnzbd** for the original server order and queue-wide controls. Search by job name or category, pause or resume a job, or use its ••• menu to change priority, move it to the top or remove it. Removal asks for confirmation and requests that SABnzbd keep downloaded files. **Pause Queue** and **Resume Queue** affect every job on that server, including jobs hidden by search.
-4. Drop one local `.nzb` file onto either view or choose **Add → Add NZB** in All Transfers. In the SABnzbd view, use **Add NZB** (⌘N). Uploads use the server defaults and support files up to 32 MiB. Click the host to open the server web interface.
+3. Use the toolbar cloud menu to show all sources, torrents or Usenet. Pause or resume the entire Usenet queue here, including hidden jobs. Select a job for its priority and position controls. Removing a job asks SABnzbd to keep its files.
+4. Drop one local `.nzb` file onto Transfers or choose **Add → Add NZB** (⇧⌘N). Uploads use the server defaults and support files up to 32 MiB.
 
 Connect Sonarr and Radarr in **Settings → Posters** to match jobs using their download IDs. The [integration guide](docs/arr-integration.md#usenet-and-the-shared-queue) covers automatic matching and optional callbacks. Use the inspector or right-click a Usenet transfer to manage the remote job. SABnzbd handles download paths and processing. Torrent file selection, local copying, seeding and moving stay limited to torrents. Finished Usenet jobs leave the list when they leave the SABnzbd queue.
 
-A single poller serves both views. While visible, the app checks the server every four seconds with queued work and every 15 seconds when empty or paused. Use ⌘R in the SABnzbd view for a manual refresh. Disconnecting removes the saved key and leaves remote jobs running.
+While visible, the app checks the server every four seconds with queued work and every 15 seconds when empty or paused. Use ⌘R for a manual refresh. Disconnecting removes the saved key and leaves remote jobs running.
 
 ## Organize media
 
-If Sonarr or Radarr imports your downloads, keep automatic copying disabled. Otherwise choose destinations for movies and TV shows in **Settings → Folders**. **Copy Media** copies completed, wanted media and sidecar files into folders such as `Film (2025)` or `Series/Season 02`. It preserves the original for seeding and reports a conflict if an existing file differs. Automatic copying requires an On Grab match and remembers successful imports across launches.
+If Sonarr or Radarr imports your downloads, keep automatic copying disabled. Otherwise choose destinations for movies and TV shows in **Settings → Folders**. **Copy Media** copies completed, wanted media and sidecar files into folders such as `Film (2025)` or `Series/Season 02`. It preserves the original for seeding and reports a conflict if an existing file differs. **Copy completed media** organizes new completions and existing finished transfers with a recognized media type. **Organize Now** runs a single batch and retries failures. The app remembers successful imports across launches.
+
+A pack remains one transfer. Each file’s episode marker takes precedence over its season folder and then the release season. For example, `S01E04.mkv` and `Season 2/03.mkv` go into separate seasons. A multi-season pack with an ambiguous episode stops for review. Files with the same destination never overwrite one another.
+
+**Review Folder…** inspects one movie or series directory on demand. Preview the proposed library paths before copying. Optionally confirm moving newly copied originals to the Trash after verification. Active torrent folders and the configured download directory are protected. Unrelated files and existing duplicates stay in place.
+
+**Settings → Transfers → Download cleanup** can remove completed torrents from the queue at a target ratio or after a chosen amount of seeding time. Both options default to off. Queue removal keeps files on disk. Configured imports must finish before removal.
 
 **Move Torrent** asks Transmission to relocate the entire payload after confirmation. It requires a new destination and changes the path seen by other clients. Use Copy Media to add an episode to an existing season folder.
 
@@ -44,13 +56,13 @@ If Sonarr or Radarr imports your downloads, keep automatic copying disabled. Oth
 
 The new Swift package owns presentation, media organization and metadata. [Transmission](https://github.com/transmission/transmission/releases/tag/4.1.5) handles peer traffic, piece verification, queueing, resume data and its [RPC interface](https://github.com/transmission/transmission/blob/main/docs/rpc-spec.md). This keeps the protocol implementation replaceable and gives Sonarr and Radarr a native endpoint.
 
-Stack samples from 0.35 repeatedly showed store decoding and normalization inside priority lookups and sorting. This build loads metadata once, sorts in memory and only requests file lists for an expanded inspector. The app refreshes after actions and coalesces concurrent refreshes. The normal interval is 2 seconds during traffic or verification, 6 seconds at rest and 12 seconds when hidden. Unchanged snapshots leave the displayed rows alone.
+Stack samples from 0.35 repeatedly showed store decoding and normalization inside priority lookups and sorting. This build loads metadata once, sorts in memory and requests torrent manifests only when showing files or processing a completed transfer. A single background worker imports media without polling the filesystem. Time-based cleanup requests cumulative seeding times in one batch at most once a minute. The app refreshes after actions and coalesces concurrent refreshes. The normal interval is 2 seconds during traffic or verification, 6 seconds at rest and 12 seconds when hidden. Unchanged snapshots leave the displayed rows alone.
 
-Unmatched media gets a local illustration. The bandwidth graph uses the last 30 queue samples and adds no timer. This beta uses the bundled Transmission web interface and omits the Sparkle updater. The 0.35 project, native bridge and frameworks are retained for comparison. The new build uses the existing icon and grab scripts. Open `Package.swift` for the new code. The Xcode project still builds [0.35](https://github.com/maxhewett/swiftTorrent/tree/a1f138f5).
+Unmatched media gets a local illustration. The bandwidth graph uses the last 30 queue samples and adds no timer. The `swiftTorrent` Xcode scheme builds the sources under `Sources/` with Sparkle, the original icon and the updater. Swift Package Manager supports development and tests. The legacy bridge and client sources remain for reference.
 
 ## Build and verify
 
-Use an Apple Silicon Mac with full Xcode installed. The first build needs network access for four SHA-256-pinned Homebrew bottles. The preparation script relocates the libraries into the app and caches downloads under `.build`.
+Use an Apple Silicon Mac with full Xcode installed. The first build needs network access for the pinned Sparkle package and four SHA-256-pinned Homebrew bottles. The preparation script relocates the libraries into the app and caches downloads under `.build`.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -59,9 +71,11 @@ xcrun swift test
 python3 scripts/profile.py 100
 ```
 
-The build writes an app and ZIP under `release-artifacts/`. Set `SIGN_IDENTITY` to a Developer ID Application identity to sign with the hardened runtime. Notarization is a separate step. License notices are in `Contents/Resources/Licenses`.
+The Xcode archive build writes an ad hoc signed app and ZIP under `release-artifacts/`. Set `SIGN_IDENTITY` to a Developer ID Application identity to sign with the hardened runtime. Notarization is a separate step. License notices are in `Contents/Resources/Licenses`.
 
-The tests use a local daemon with generated fixtures, including restart and paused state. Profiling uses separate loopback ports 29091 and 28180. Set the same ARTIFACT_DIR environment variable for the build and profiler to use a different output folder. The profiler starts the packaged app with a temporary library, checks both grab scripts, the web UI and legacy RPC, then verifies a 64 MiB private download from a loopback web seed alongside 100 paused magnets. It reports process CPU time as a percentage of one core and sums resident memory, which can count shared pages twice. It does not simulate a busy public swarm or a live *arr import.
+ShipHook uses `swiftTorrent.xcodeproj` and the shared `swiftTorrent` scheme. Archive the Release configuration with Developer ID, notarize and publish through ShipHook using the existing Sparkle signing key. The archive phase embeds and signs Transmission. Keep the build number increasing and place optional HTML notes under `docs/release-notes/<version>.html`. ShipHook manages the stable and beta appcasts. A local build does not publish an update.
+
+The tests use a local daemon with generated fixtures, including restart and paused state. Profiling uses separate loopback ports 29091 and 28180. Set the same ARTIFACT_DIR environment variable for the build and profiler to use a different output folder. The profiler starts the packaged app with a temporary library, checks both grab scripts, the web UI and legacy RPC, then verifies a 64 MiB private download from a loopback web seed alongside 100 paused magnets. It checks the organized season copy, intact original and saved receipt. It reports process CPU time as a percentage of one core and sums resident memory, which can count shared pages twice. It does not simulate a busy public swarm or a live *arr import.
 
 
 To profile gallery mode, run `python3 scripts/profile.py 100 --posters /path/to/jpeg-folder` with a folder of sample `.jpg` files. A temporary loopback server emulates both services, maps 100 transfers including multi-season series to six shared covers and checks for duplicate poster fetches. The profiler uses a temporary cache and skips user Keychain access. Add `--usenet` to include two mock SABnzbd jobs matched by Sonarr and Radarr in the same gallery.

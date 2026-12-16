@@ -1,13 +1,14 @@
 import Foundation
 import Network
 
-/// Only the optional On Grab callback comes here. Transmission serves RPC itself.
+/// The legacy listener also accepts Transmission requests on the old shared
+/// callback port. New installations use the daemon directly.
 public final class GrabServer: Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "swiftTorrent.grabs", qos: .utility)
     public typealias Handler = @Sendable (Grab) async throws -> Void
 
-    public init(port: UInt16 = 18180, onError: @escaping @Sendable (String) -> Void,
+    public init(port: UInt16 = 18180, legacy: LegacyRPC? = nil, onError: @escaping @Sendable (String) -> Void,
                 receive: @escaping Handler) throws {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
@@ -19,22 +20,23 @@ public final class GrabServer: Sendable {
         listener.newConnectionHandler = { [queue] connection in
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + 10) { [weak connection] in connection?.cancel() }
-            Self.read(connection, Data(), receive)
+            Self.read(connection, Data(), receive, legacy)
         }
         listener.start(queue: queue)
     }
 
     public func stop() { listener.cancel() }
 
-    private static func read(_ connection: NWConnection, _ buffer: Data, _ handler: @escaping Handler) {
-        let limit = 256 * 1024
+    private static func read(_ connection: NWConnection, _ buffer: Data, _ handler: @escaping Handler, _ legacy: LegacyRPC?) {
+        let limit = legacy == nil ? 256 * 1024 : 16 * 1024 * 1024
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { chunk, _, end, error in
             guard let chunk, !chunk.isEmpty, error == nil else { connection.cancel(); return }
             let data = buffer + chunk
             guard data.count <= limit else { reply(connection, "413 Payload Too Large"); return }
             if let split = data.range(of: Data("\r\n\r\n".utf8)) {
                 let lines = String(decoding: data[..<split.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
-                guard lines.first?.hasPrefix("POST /api/arr/grab HTTP/1.") == true else {
+                let rpc = legacy != nil && lines.first?.hasPrefix("POST /transmission/rpc HTTP/1.") == true
+                guard rpc || lines.first?.hasPrefix("POST /api/arr/grab HTTP/1.") == true else {
                     reply(connection, "404 Not Found"); return
                 }
                 let sizes = lines.filter { $0.lowercased().hasPrefix("content-length:") }
@@ -42,7 +44,15 @@ public final class GrabServer: Sendable {
                       size > 0 && size <= limit else { reply(connection, "400 Bad Request"); return }
                 let body = data[split.upperBound...]
                 if body.count >= size {
-                    guard let grab = try? Grab(body: Data(body.prefix(size))) else {
+                    if rpc, let legacy {
+                        let request = Data(body.prefix(size))
+                        Task {
+                            let response = await legacy.forward(lines, body: request)
+                            connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+                        }
+                        return
+                    }
+                    guard size <= 256 * 1024, let grab = try? Grab(body: Data(body.prefix(size))) else {
                         reply(connection, "400 Bad Request"); return
                     }
                     Task {
@@ -52,7 +62,7 @@ public final class GrabServer: Sendable {
                     return
                 }
             }
-            if end { connection.cancel() } else { read(connection, data, handler) }
+            if end { connection.cancel() } else { read(connection, data, handler, legacy) }
         }
     }
 

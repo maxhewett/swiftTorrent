@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 extension Color {
     static let ocean = Color(red: 0.12, green: 0.43, blue: 0.94)
@@ -77,12 +79,10 @@ struct Sidebar: View {
                     section("Transfers")
                     ForEach(QueueActivity.allCases, id: \.self) { entry in link(entry) }
                     categories.padding(.top, height > 580 ? 12 : 3)
-                    section("Server queue").padding(.top, height > 580 ? 18 : 6)
-                    sabLink
                 }.padding(.horizontal, 10).padding(.vertical, height > 580 ? 16 : 5)
             }
-            if !model.showingSAB && (height >= 640 || !showTypes) {
-                Throughput(samples: model.samples, showGraph: height >= 700 || !showTypes)
+            if height >= 580 || !showTypes {
+                Throughput(samples: model.samples, showGraph: height >= 640 || !showTypes)
             }
             Divider().padding(.horizontal, 16)
             HStack(spacing: 7) {
@@ -123,7 +123,6 @@ struct Sidebar: View {
                     let selected = filter.category == kind
                     Button {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                            model.showingSAB = false
                             filter.category = selected ? nil : kind
                         }
                     } label: {
@@ -135,7 +134,7 @@ struct Sidebar: View {
                             if selected {
                                 Image(systemName: "checkmark").font(.caption.bold())
                             } else {
-                                Text("\(model.items.count { $0.kind == kind && filter.activity.matches($0) })")
+                                Text("\(model.items.count { $0.kind == kind && filter.matchesSource($0) && filter.activity.matches($0) })")
                                     .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
@@ -148,30 +147,11 @@ struct Sidebar: View {
         }
     }
 
-    private var sabLink: some View {
-        Button { model.showingSAB = true } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "arrow.down.square.fill").font(.system(size: 16)).foregroundStyle(.orange).frame(width: 19)
-                Text("SABnzbd").fontWeight(model.showingSAB ? .semibold : .regular)
-                Spacer()
-                if let problem = model.sab.problem {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(problem)
-                } else if let queue = model.sab.snapshot {
-                    Text("\(queue.slots.count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 11).frame(height: 34)
-            .background(Color.orange.opacity(model.showingSAB ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(model.showingSAB ? .isSelected : [])
-    }
-
     @ViewBuilder private func link(_ entry: QueueActivity) -> some View {
-        let selected = !model.showingSAB && filter.activity == entry
-        let count = model.items.count { filter.matchesCategory($0) && entry.matches($0) }
+        let selected = filter.activity == entry
+        let count = model.items.count { filter.matchesCategory($0) && filter.matchesSource($0) && entry.matches($0) }
         if entry != .errors || count > 0 || selected {
             Button {
-                model.showingSAB = false
                 withAnimation(reduceMotion ? nil : .settle) { filter.activity = entry }
             } label: {
                 HStack(spacing: 9) {

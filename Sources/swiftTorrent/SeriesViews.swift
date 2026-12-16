@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 struct Expansion {
     var series: String?

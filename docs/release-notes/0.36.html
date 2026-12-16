@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>swiftTorrent 0.36</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { max-width: 42em; margin: 1.5em auto; padding: 0 1em; font: 15px/1.5 -apple-system, sans-serif; }
+    h1 { font-size: 1.5em; }
+    h2 { font-size: 1.1em; }
+    li { margin-bottom: .6em; }
+  </style>
+</head>
+<body>
+  <h1>swiftTorrent 0.36</h1>
+  <p>swiftTorrent now bundles Transmission in the app. It updates the queue less often when idle and organizes completed downloads in the background.</p>
+  <h2>Before updating</h2>
+  <p>Connect your download drives and pause any selective downloads. The new engine can restore saved v1 magnets, download folders, categories and pause choices. It may need peers to retrieve metadata and time to check existing files. Your old queue and resume files stay in place.</p>
+  <p>Pure v2 magnets, file selections and upload totals don’t carry over. Review the file list before resuming selective downloads. The old Web UI has been replaced. Existing local Transmission clients can use their previous port and credentials. Remote clients need a private tunnel.</p>
+  <h2>What’s new</h2>
+  <ul>
+    <li>Manage torrents and jobs from an existing SABnzbd server in Transfers. Use the cloud menu to filter by source or pause the Usenet queue.</li>
+    <li>Connect Sonarr and Radarr for locally cached posters. Expand a TV show to see its seasons and episodes.</li>
+    <li>In Settings → Folders, organize completed torrents or preview a movie or series folder. Multi-season downloads can populate several season folders while the original continues seeding.</li>
+    <li>In Settings → Transfers, choose when to remove seeded torrents from the queue. Downloaded files stay on disk.</li>
+  </ul>
+</body>
+</html>

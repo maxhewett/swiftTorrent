@@ -84,13 +84,13 @@ public struct SABQueue: Decodable, Sendable, Equatable {
                             error: state == "failed" || state == "error" ? 1 : 0,
                             rateDownload: downloading && active == 1 ? bytesPerSecond : 0,
                             rateUpload: 0, sizeWhenDone: job.totalBytes ?? 0, addedDate: job.added ?? 0,
-                            eta: nil, leftUntilDone: job.remainingBytes, percentDone: job.progress,
+                            eta: nil, leftUntilDone: job.remainingBytes, secondsSeeding: nil, percentDone: job.progress,
                             metadataPercentComplete: 1, uploadRatio: -1)
         }
     }
 }
 
-private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
+final class RejectRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)

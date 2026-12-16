@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 import UniformTypeIdentifiers
 
 struct Inspector: View {
@@ -93,7 +95,7 @@ struct Inspector: View {
             Menu("Job actions") { SABJobActions(sab: model.sab, job: job) }
                 .disabled(!model.canControl(item))
             if let problem = model.sab.problem { Text(problem).foregroundStyle(.orange) }
-            Button("Show SABnzbd Queue") { model.showingSAB = true }.buttonStyle(.link)
+            if let base = model.sab.base { Link("Open SABnzbd", destination: base) }
             Divider()
             Text(job.filename).textSelection(.enabled)
             Text(job.id).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)

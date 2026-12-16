@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-    <key>CFBundleIdentifier</key><string>com.maxhewett.swiftTorrent.next</string>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleExecutable</key><string>swiftTorrent</string>
-    <key>CFBundleName</key><string>swiftTorrent Next</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0-beta.6</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleName</key><string>swiftTorrent</string>
+    <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+    <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUFeedURL</key><string>$(SUFeedURL)</string>
+    <key>SUPublicEDKey</key><string>$(SUPublicEDKey)</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>CFBundleURLTypes</key>
     <array><dict>

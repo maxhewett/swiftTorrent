@@ -1,6 +1,8 @@
 import SwiftUI
 import Security
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 // Keep the URL with its secret so editing a host never reuses another server's key.
 actor ServerKeys {
@@ -57,7 +59,7 @@ final class Artwork {
     private(set) var isolated = false
     private let keys = ServerKeys()
     private var root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("swiftTorrent Next/Posters", isDirectory: true)
+        .appendingPathComponent("swiftTorrent/Posters", isDirectory: true)
 
     func showCache() {
         do {

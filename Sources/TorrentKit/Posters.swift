@@ -277,7 +277,7 @@ public actor PosterStore {
             if let value = media.tmdbId, value > 0 { external["tmdbid"] = String(value) }
             result.metadata[key] = Grab(key: key, service: server.service, mediaID: id, title: title,
                 year: media.year, season: seasons.count == 1 ? seasons.first : nil,
-                episodes: seasons.count > 1 ? [] : episodes.sorted(), ids: external)
+                episodes: seasons.count > 1 ? [] : episodes.sorted(), ids: external, seasons: seasons.sorted())
         }
         return result
     }

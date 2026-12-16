@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 func bytes(_ value: Int64) -> String {
     value == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: value, countStyle: .file)

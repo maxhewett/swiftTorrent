@@ -69,7 +69,7 @@ final class AppUpdater: NSObject, ObservableObject {
         isConfigured = configured
 
 #if canImport(Sparkle)
-        if configured {
+        if configured && !CommandLine.arguments.contains("--isolated") {
             updaterController = SPUStandardUpdaterController(
                 startingUpdater: true,
                 updaterDelegate: self,

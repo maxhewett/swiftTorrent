@@ -51,7 +51,7 @@ public final class Daemon {
             settings = saved
         } else {
             let base = offline ? root : fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-            settings["download_dir"] = base.appendingPathComponent("swiftTorrent Next").path
+            settings["download_dir"] = base.appendingPathComponent("swiftTorrent").path
             settings["peer_port"] = offline ? Int.random(in: 50000...60000) : 51423
             settings["download_queue_size"] = 5
             settings["cache_size_mib"] = 4

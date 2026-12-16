@@ -3,6 +3,8 @@ import Foundation
 /// Metadata and receipts only. The daemon persists every transfer and file selection.
 public actor Library {
     private struct Index: Codable {
+        var upgraded: Set<String>?
+        var upgradeComplete: Bool?
         var grabs: [String: Grab] = [:]
         var receipts: [String: String] = [:]
     }
@@ -18,6 +20,19 @@ public actor Library {
     private func save(_ next: Index) throws {
         try JSONEncoder().encode(next).write(to: file, options: .atomic)
         index = next
+    }
+
+    var upgraded: Set<String> { index.upgraded ?? [] }
+    var upgradeComplete: Bool { index.upgradeComplete == true }
+
+    func finishUpgrade(handled: Set<String>, metadata: [String: Grab], cleaned: Set<String>, complete: Bool) throws {
+        var next = index
+        next.upgraded = handled
+        next.upgradeComplete = complete
+        for hash in cleaned where next.receipts[hash] == nil { next.receipts[hash] = "0.35" }
+        next.grabs.merge(metadata) { current, _ in current }
+        try save(next)
+        lastItems.removeAll()
     }
 
     public func record(_ grab: Grab) throws {
@@ -44,22 +59,36 @@ public actor Library {
         queue.transfers.map { Item($0, grab: index.grabs[$0.id]) }
     }
 
+    public var organizedIDs: Set<String> { Set(index.receipts.keys) }
+
     public func isOrganized(_ hash: String) -> Bool { index.receipts[hash] != nil }
 
     public static func destination(for item: Item, root: URL) throws -> URL {
+        try destination(for: item, root: root, season: item.season)
+    }
+
+    static func destination(for item: Item, root: URL, season: Int?) throws -> URL {
+        try destination(title: item.title, year: item.year, kind: item.kind, root: root, season: season)
+    }
+
+    static func destination(title: String, year: Int?, kind: LibraryKind, root: URL, season: Int?) throws -> URL {
         let bad = CharacterSet(charactersIn: "/\\:").union(.controlCharacters)
-        var name = item.title.components(separatedBy: bad).joined(separator: " ")
+        var name = title.components(separatedBy: bad).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != ".", name != ".." else { throw Failure("Invalid library title.") }
-        if item.kind == .movie, let year = item.year, !name.hasSuffix("(\(year))") { name += " (\(year))" }
+        if kind == .movie, let year, !name.hasSuffix("(\(year))") { name += " (\(year))" }
         var folder = root.appendingPathComponent(name, isDirectory: true)
-        if item.kind == .tv, let season = item.season {
+        if kind == .tv, let season {
             folder.appendPathComponent(String(format: "Season %02d", season), isDirectory: true)
         }
         return folder
     }
 
     private let copier = MediaCopier()
+
+    public func organizeFolder(_ plan: MediaPlan, trashOriginals: Bool) async throws {
+        try await copier.apply(plan, trashOriginals: trashOriginals)
+    }
 
     public func copy(_ item: Item, files: [PayloadFile], to root: URL) async throws -> URL {
         let destination = try await copier.copy(item, files: files, to: root)
@@ -70,50 +99,19 @@ public actor Library {
     }
 }
 
-// A slow disk or NAS must not block grab callbacks or transfer snapshots.
-private actor MediaCopier {
-    private static let media: Set<String> = [
-        "avi", "mkv", "m4v", "mp4", "mov", "mpg", "mpeg", "m2ts", "ts", "webm", "wmv",
-        "flac", "mp3", "m4a", "wav", "ogg", "srt", "ass", "ssa", "sub", "sup", "vtt", "idx", "nfo"
-    ]
+/// Reuse Transmission's cumulative counters across launches and pauses.
+public struct SeedCleanup: Equatable, Sendable {
+    public var removeAtRatio: Bool
+    public var minutes: Int
 
-    /// Preserve the payload for seeding. Stage a copy before publishing it so
-    /// interrupted imports never leave a partial file at its final name.
-    func copy(_ item: Item, files: [PayloadFile], to root: URL) throws -> URL {
-        guard item.transfer.complete else { throw Failure("Wait for the download to finish.") }
-        let fm = FileManager.default
-        let source = URL(fileURLWithPath: item.transfer.downloadDir).resolvingSymlinksInPath()
-        let destination = try Library.destination(for: item, root: root)
-        let base = root.resolvingSymlinksInPath().path + "/"
-        var count = 0
-        for file in files where file.wanted && file.done == file.length {
-            let parts = file.name.split(separator: "/", omittingEmptySubsequences: false)
-            guard !parts.contains(where: { $0 == "." || $0 == ".." || $0.isEmpty }) else {
-                throw Failure("Invalid file path in torrent.")
-            }
-            let input = source.appendingPathComponent(file.name).resolvingSymlinksInPath()
-            guard Self.media.contains(input.pathExtension.lowercased()) else { continue }
-            let relative = parts.count > 1 ? parts.dropFirst().joined(separator: "/") : file.name
-            let output = destination.appendingPathComponent(relative)
-            guard input.path.hasPrefix(source.path + "/"), output.resolvingSymlinksInPath().path.hasPrefix(base),
-                  try input.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                throw Failure("File outside the selected folder.")
-            }
-            if fm.fileExists(atPath: output.path) {
-                guard fm.contentsEqual(atPath: input.path, andPath: output.path) else {
-                    throw Failure("A different copy of \(output.lastPathComponent) already exists.")
-                }
-            } else {
-                let parent = output.deletingLastPathComponent()
-                try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-                let temp = parent.appendingPathComponent(".swiftTorrent-\(UUID().uuidString)")
-                defer { try? fm.removeItem(at: temp) }
-                try fm.copyItem(at: input, to: temp)
-                try fm.moveItem(at: temp, to: output)
-            }
-            count += 1
-        }
-        guard count > 0 else { throw Failure("No completed media files selected.") }
-        return destination
+    public init(removeAtRatio: Bool = false, minutes: Int = 0) {
+        self.removeAtRatio = removeAtRatio
+        self.minutes = minutes
+    }
+
+    public func eligible(_ t: Transfer, ratio: Double) -> Bool {
+        guard t.complete, t.error == 0, t.status == 6 || t.status == 0 else { return false }
+        return (removeAtRatio && ratio > 0 && t.uploadRatio >= ratio) ||
+            (minutes > 0 && (t.secondsSeeding ?? 0) / 60 >= minutes)
     }
 }

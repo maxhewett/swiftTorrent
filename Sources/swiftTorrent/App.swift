@@ -1,7 +1,12 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 @main struct Client: App {
+    #if canImport(Sparkle)
+    @StateObject private var updater = AppUpdater()
+    #endif
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @State private var model = ClientModel.shared
     var body: some Scene {
@@ -19,12 +24,24 @@ import TorrentKit
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1160, height: 740)
         .commands {
+            #if canImport(Sparkle)
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
+                Picker("Update Channel", selection: Binding(get: { updater.selectedChannel }, set: updater.setUpdateChannel)) {
+                    ForEach(AppUpdater.UpdateChannel.allCases) { channel in Text(channel.label).tag(channel) }
+                }.pickerStyle(.menu)
+            }
+            #endif
             CommandGroup(replacing: .newItem) {
-                if model.showingSAB {
-                    Button("Add NZB…") { model.sab.chooseFile() }.keyboardShortcut("n")
-                        .disabled(model.sab.base == nil || model.sab.busy)
-                } else {
-                    Button("Add Torrent…") { model.showingAdd = true }.keyboardShortcut("n")
+                Button("Add Torrent…") { model.showingAdd = true }.keyboardShortcut("n")
+                if model.sab.base != nil {
+                    Button("Add NZB…") { model.sab.chooseFile() }.keyboardShortcut("n", modifiers: [.command, .shift])
+                        .disabled(model.sab.busy)
+                    Button("Refresh Transfers") {
+                        model.wake()
+                        Task { await model.sab.refresh() }
+                    }.keyboardShortcut("r")
                 }
             }
         }
@@ -55,22 +72,18 @@ struct QueueView: View {
         HStack(spacing: 0) {
             Sidebar(model: model, filter: $filter)
             Divider()
-            if model.showingSAB {
-                SABView(model: model, sab: model.sab)
-            } else {
-                transfers
-            }
+            transfers
         }.background(Color(nsColor: .textBackgroundColor)).tint(.ocean)
         .task(id: sab.connectionID) { await sab.observeQueue() }
         .task(id: sab.snapshot) { await model.reloadSAB() }
         .task(id: lookup) { await model.matchQueue(lookup) }
-        .onChange(of: sab.connectionID) { if removal?.transfer.job != nil { removal = nil } }
+        .onChange(of: sab.connectionID) {
+            if removal?.transfer.job != nil { removal = nil }
+            filter.source = nil
+        }
         .alert("SABnzbd", isPresented: Binding(get: { sab.actionError != nil }, set: { if !$0 { sab.actionError = nil } })) {
             Button("OK") { sab.actionError = nil }
         } message: { Text(sab.actionError ?? "") }
-        .onChange(of: model.showingSAB) {
-            if model.showingSAB { model.showingFiles = false }
-        }
         .sheet(isPresented: $model.showingAdd) { AddView(model: model) }
         .alert("swiftTorrent", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
@@ -163,13 +176,13 @@ struct QueueView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(filter.activity.rawValue).font(.system(size: 22, weight: .bold)).lineLimit(1)
-                if let category = filter.category {
-                    Button { filter.category = nil } label: {
+                if filter.category != nil || filter.source != nil {
+                    Button { filter.category = nil; filter.source = nil } label: {
                         HStack(spacing: 5) {
-                            Text(category.title).font(.callout.weight(.medium))
+                            Text([filter.category?.title, filter.source?.rawValue].compactMap { $0 }.joined(separator: " · ")).font(.callout.weight(.medium))
                             Image(systemName: "xmark.circle.fill").font(.caption)
                         }.foregroundStyle(.blue)
-                    }.buttonStyle(.plain).help("Clear category filter")
+                    }.buttonStyle(.plain).help("Clear type and source filters")
                 }
             }.layoutPriority(1)
             Spacer(minLength: 0)
@@ -186,6 +199,9 @@ struct QueueView: View {
             .foregroundStyle(.secondary).padding(.horizontal, 10)
             .frame(minWidth: 145, idealWidth: 210, maxWidth: 230, minHeight: 31)
             .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+            if model.sab.base != nil || model.sab.problem != nil {
+                ServerMenu(model: model, filter: $filter)
+            }
             ModeSwitch(mode: $mode)
             Menu {
                 Picker("Sort by", selection: $order) {

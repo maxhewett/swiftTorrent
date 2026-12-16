@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 struct TransferSettings: Equatable {
     var downloads = ""
@@ -9,6 +11,7 @@ struct TransferSettings: Equatable {
     var limit = 5
     var limitSeeding = false
     var target = "2"
+    var cleanup = SeedCleanup()
     var reduceMotion = false
 
     var ratio: Double? {
@@ -26,6 +29,7 @@ struct TransferSettings: Equatable {
         shows = model.shows
         automatic = model.autoCopy
         limit = model.limit
+        cleanup = model.cleanup
         limitSeeding = model.seedRatio > 0
         if limitSeeding { target = model.seedRatio.formatted(.number.grouping(.never)) }
         reduceMotion = UserDefaults.standard.bool(forKey: "reduceMotion")
@@ -61,6 +65,7 @@ struct Preferences: View {
     @State private var draft: TransferSettings
     @State private var saved: TransferSettings
     @State private var saving = false
+    @State private var reviewing = false
     @State private var error: String?
     @MotionPreference private var reduceMotion
     @Namespace private var navigation
@@ -73,7 +78,7 @@ struct Preferences: View {
     }
 
     private var version: String {
-        let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Next"
+        let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
         return value.replacingOccurrences(of: "-beta.", with: " Beta ")
     }
 
@@ -143,6 +148,7 @@ struct Preferences: View {
         .frame(width: 752, height: 536)
         .background(Color.panel)
         .tint(.ocean)
+        .sheet(isPresented: $reviewing) { FolderReview(model: model) }
         .onAppear { reload() }
         .onChange(of: model.online) { if model.online && saved == draft { reload() } }
     }
@@ -194,6 +200,24 @@ struct Preferences: View {
                 }
             }
         }
+        SettingsGroup("Download cleanup") {
+            if draft.limitSeeding {
+                SettingRow("Remove at target ratio", "Clear the completed torrent from the queue. Keep all downloaded files.") {
+                    Toggle("Remove at ratio", isOn: $draft.cleanup.removeAtRatio).labelsHidden().toggleStyle(.switch)
+                }
+                Divider()
+            }
+            SettingRow("Remove after seeding", "Counts actual seeding time across restarts. Files stay on disk.") {
+                Toggle("Remove after seeding", isOn: Binding(get: { draft.cleanup.minutes > 0 },
+                    set: { draft.cleanup.minutes = $0 ? 120 : 0 })).labelsHidden().toggleStyle(.switch)
+            }
+            if draft.cleanup.minutes > 0 {
+                Divider()
+                SettingRow("Seeding time", "If both rules are on, the first one reached clears the torrent.") {
+                    Stepper("\(draft.cleanup.minutes) min", value: $draft.cleanup.minutes, in: 1...525600, step: 15)
+                }
+            }
+        }
         SettingsGroup("Appearance") {
             SettingRow("Reduce motion", "Disable transitions here or use Reduce Motion in macOS.") {
                 Toggle("Reduce motion", isOn: $draft.reduceMotion).labelsHidden().toggleStyle(.switch)
@@ -210,8 +234,23 @@ struct Preferences: View {
             Divider()
             directory("TV shows", $draft.shows)
             Divider()
-            SettingRow("Copy completed media", "Keep the originals for seeding. Leave this off if Sonarr or Radarr imports your downloads.") {
+            SettingRow("Copy completed media", "Sort finished torrents into movie and season folders. Leave off if Sonarr or Radarr imports them.") {
                 Toggle("Copy completed media", isOn: $draft.automatic).labelsHidden().toggleStyle(.switch)
+            }
+        }
+        SettingsGroup("Organize existing downloads") {
+            SettingRow("Organize completed torrents", "Copy wanted media and subtitles from finished transfers. Skip previous imports and leave originals for seeding.") {
+                Button("Organize Now") { model.organizeCompleted() }
+                    .disabled(!model.online || draft != saved || (draft.movies.isEmpty && draft.shows.isEmpty) || model.processingMedia)
+            }
+            Divider()
+            SettingRow("Other media", "Preview files from an existing show or movie folder, including local Usenet downloads.") {
+                Button("Review Folder…") { reviewing = true }
+                    .disabled(!model.online || draft != saved || (draft.movies.isEmpty && draft.shows.isEmpty))
+            }
+            if let status = model.mediaStatus {
+                Divider()
+                Text(status).font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
             }
         }
         if draft.automatic && draft.movies.isEmpty && draft.shows.isEmpty {

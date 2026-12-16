@@ -1,7 +1,9 @@
 import AppKit
 import SwiftUI
 import Observation
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 @MainActor @Observable
 final class ClientModel {
@@ -9,9 +11,11 @@ final class ClientModel {
     private let isolated = CommandLine.arguments.contains("--isolated")
     let artwork = Artwork()
     let sab = SABModel()
-    var showingSAB = false
     var preferences = Preferences.Page.transfers
-    var rpcPort: Int { isolated ? 29091 : 19091 }
+    var rpcPort: Int { isolated ? 29091 : legacyPort == 19091 ? 19092 : 19091 }
+    private(set) var legacyPort: UInt16?
+    private var oldServer: GrabServer?
+    private var lastSeedCheck = ContinuousClock.now - .seconds(61)
     var grabPort: UInt16 { isolated ? 28180 : 18180 }
     private(set) var items: [Item] = []
     private var torrentItems: [Item] = []
@@ -33,6 +37,12 @@ final class ClientModel {
     private var shuttingDown = false
     private var commandsInFlight = 0
     private var attempted = Set<String>()
+    private var organized = Set<String>()
+    private var mediaWorker: Task<Void, Never>?
+    var processingMedia: Bool { mediaWorker != nil }
+    var mediaStatus: String?
+    var cleanup = SeedCleanup(removeAtRatio: UserDefaults.standard.bool(forKey: "cleanupAtRatio"),
+                              minutes: UserDefaults.standard.integer(forKey: "cleanupMinutes"))
     private var organizing = Set<String>()
     var error: String?
     var message: String?
@@ -50,8 +60,8 @@ final class ClientModel {
     var current: Item? { items.first { $0.id == selected } }
     var isOrganizing: Bool { selected.map(organizing.contains) ?? false }
 
-    // The presentation layer joins independent snapshots. Only actual torrent
-    // grabs reach automatic file organization in refresh().
+    // Join the two snapshots once so filters and organization see the same metadata.
+    // Only local torrent transfers can report complete.
     private func publish() {
         var combined = torrentItems + usenetItems
         if !queueMatches.isEmpty {
@@ -69,6 +79,7 @@ final class ClientModel {
         if combined != items {
             items = combined
             if current == nil { selected = nil }
+            if autoCopy && online { scheduleImports() }
         }
     }
 
@@ -94,7 +105,7 @@ final class ClientModel {
         Lookup(server: sab.connectionID,
                stores: MediaService.allCases.compactMap { artwork.connections[$0].map { ObjectIdentifier($0.store) } },
                jobs: Set(usenetItems.lazy.filter { $0.grab == nil }.map(\.id))
-                   .union(torrentItems.lazy.filter { $0.grab == nil && $0.kind != .other }.map(\.id)))
+                   .union(torrentItems.lazy.filter { $0.grab == nil }.map(\.id)))
     }
 
     func matchQueue(_ request: Lookup) async {
@@ -138,23 +149,54 @@ final class ClientModel {
         do {
             let binary = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("transmission-daemon")
             let scratch = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory())
-            let root = isolated ? scratch.appendingPathComponent("swiftTorrent-\(ProcessInfo.processInfo.processIdentifier)") :
-                FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("swiftTorrent Next")
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            let upgrade = isolated ? nil : UpgradeSettings(support: support)
+            if !isolated && !NSRunningApplication.runningApplications(withBundleIdentifier: "com.maxhewett.swiftTorrent.next").isEmpty {
+                throw Failure("Quit the earlier beta before opening swiftTorrent, then retry.")
+            }
+            legacyPort = upgrade?.port
+            let root = upgrade?.root ?? scratch.appendingPathComponent("swiftTorrent-\(ProcessInfo.processInfo.processIdentifier)")
             #if DEBUG
             let fallback = URL(fileURLWithPath: ".build/engine/MacOS/transmission-daemon")
             let executable = FileManager.default.isExecutableFile(atPath: binary.path) ? binary : fallback
             #else
             let executable = binary
             #endif
-            if isolated { autoCopy = false; movies = ""; shows = "" }
+            if isolated {
+                autoCopy = true
+                movies = root.appendingPathComponent("Movies").path
+                shows = root.appendingPathComponent("TV").path
+                cleanup = SeedCleanup()
+            }
             Task { await artwork.restore(scratch: isolated ? root : nil) }
             let daemon = try Daemon(root: root, binary: executable, port: rpcPort, offline: isolated)
             engine = daemon
             let storage = try Library(root: root)
             library = storage
+            organized = await storage.organizedIDs
             if sab.snapshot != nil { await reloadSAB() }
-            let info = try await daemon.start()
+            var info = try await daemon.start()
+            if let upgrade {
+                do {
+                    try await upgrade.apply(to: self, api: daemon.rpc, info: info)
+                    info = try await daemon.rpc.info()
+                    if upgrade.legacy {
+                        connection = "Restoring transfers…"
+                        let api = daemon.rpc
+                        let existing = Set(try await api.transfers().map(\.id))
+                        let result = try await Upgrade.restore(from: upgrade.old, into: storage, paused: upgrade.paused,
+                                                               cleaned: upgrade.cleaned, existing: existing) {
+                            try await api.add(.magnet($0), category: $1, folder: $2, paused: $3)
+                        }
+                        organized = await storage.organizedIDs
+                        if result.pending > 0 {
+                            message = "\(result.pending) previous downloads couldn’t be restored. Check mounted folders and magnet support. Will retry on launch."
+                        } else if result.imported > 0 {
+                            message = "Restored \(result.imported) transfers. Transmission may recheck existing files."
+                        }
+                    }
+                } catch { self.error = "Couldn’t finish importing earlier settings or transfers. \(error.localizedDescription)" }
+            }
             guard !shuttingDown else { await daemon.stop(); return }
             downloadPath = info.downloadDir
             limit = info.downloadQueueSize
@@ -181,13 +223,23 @@ final class ClientModel {
             for file in deferredFiles { open(file) }
             deferredFiles.removeAll()
             do {
-                server = try GrabServer(port: grabPort, onError: { [weak self] detail in
-                    Task { @MainActor in self?.error = "Grab callback unavailable. " + detail }
-                }, receive: { [weak self] grab in
+                let receive: GrabServer.Handler = { [weak self] grab in
                     try await storage.record(grab)
                     if grab.hash.hasPrefix("sabnzbd_nzo_") { await self?.reloadSAB() }
                     else { await self?.refresh() }
-                })
+                }
+                if let upgrade, let legacyPort {
+                    let legacy = LegacyRPC(username: upgrade.username, password: upgrade.password,
+                                           enginePort: rpcPort, enginePassword: daemon.password)
+                    oldServer = try GrabServer(port: legacyPort, legacy: legacy, onError: { [weak self] detail in
+                        Task { @MainActor in self?.message = "Previous client port \(legacyPort) unavailable. " + detail }
+                    }, receive: receive)
+                }
+                if grabPort != legacyPort {
+                    server = try GrabServer(port: grabPort, onError: { [weak self] detail in
+                        Task { @MainActor in self?.error = "Grab callback unavailable. " + detail }
+                    }, receive: receive)
+                }
             } catch { self.error = "Grab callback unavailable. " + error.localizedDescription }
             await refresh()
         } catch {
@@ -201,6 +253,8 @@ final class ClientModel {
         shuttingDown = true
         timer?.cancel()
         server?.stop()
+        oldServer?.stop()
+        mediaWorker?.cancel()
         for _ in 0..<80 where commandsInFlight > 0 {
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -213,7 +267,9 @@ final class ClientModel {
         busy = true
         timer?.cancel()
         do {
-            let transfers = try await engine.rpc.transfers()
+            let checkTime = cleanup.minutes > 0 && lastSeedCheck.duration(to: .now) >= .seconds(60)
+            let transfers = try await engine.rpc.transfers(includeSeedTime: checkTime)
+            if checkTime { lastSeedCheck = .now }
             // Reuse the queue snapshot. Rapid actions do not advance the graph.
             if lastSample.duration(to: .now) >= .seconds(1) {
                 lastSample = .now
@@ -230,13 +286,16 @@ final class ClientModel {
                 torrentItems = incoming
                 publish()
             }
-            if !online { online = true; message = nil }
+            if !online { online = true; message = nil; if autoCopy { scheduleImports() } }
             if showingFiles { await loadFiles() }
-            if autoCopy {
-                for item in incoming where item.transfer.complete && item.grab != nil && !attempted.contains(item.id) {
-                    guard !destination(item).isEmpty else { continue }
-                    attempted.insert(item.id)
-                    if !(await library.isOrganized(item.id)) { organize(item, move: false) }
+            if cleanup.removeAtRatio || checkTime {
+                let ids = items.filter { item in
+                    cleanup.eligible(item.transfer, ratio: seedRatio) && !organizing.contains(item.id)
+                        && (!autoCopy || organized.contains(item.id) || destination(item).isEmpty)
+                }.map(\.id)
+                if !ids.isEmpty {
+                    try await engine.rpc.perform(.remove, on: ids)
+                    message = "Cleared \(ids.count) seeded transfers. Downloads kept."
                 }
             }
         } catch {
@@ -338,16 +397,84 @@ final class ClientModel {
         movies = draft.movies
         shows = draft.shows
         autoCopy = draft.automatic
+        cleanup = draft.cleanup
+        if !draft.limitSeeding { cleanup.removeAtRatio = false }
+        attempted.removeAll()
         let defaults = UserDefaults.standard
         defaults.set(movies, forKey: "movies")
         defaults.set(shows, forKey: "shows")
         defaults.set(autoCopy, forKey: "autoCopy")
+        defaults.set(cleanup.removeAtRatio, forKey: "cleanupAtRatio")
+        defaults.set(cleanup.minutes, forKey: "cleanupMinutes")
         defaults.set(draft.reduceMotion, forKey: "reduceMotion")
+        if autoCopy { scheduleImports() }
         wake()
     }
 
     func destination(_ item: Item) -> String {
         switch item.kind { case .movie: movies; case .tv: shows; case .other: "" }
+    }
+
+    func protects(_ plan: MediaPlan) -> Bool {
+        !online || plan.overlaps([downloadPath] + torrentItems.map { $0.transfer.downloadDir })
+    }
+
+    func organizeFolder(_ plan: MediaPlan, trash: Bool) async throws {
+        guard let library, let api = engine?.rpc else { throw Failure("Waiting for the transfer engine.") }
+        if trash {
+            let rows = try await api.transfers()
+            let paths = [downloadPath] + rows.map(\.downloadDir)
+            let resolved = await Task.detached(priority: .utility) {
+                paths.map { URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath().path }
+            }.value
+            guard !plan.overlaps(resolved) else { throw Failure("A torrent uses this location.") }
+        }
+        try await library.organizeFolder(plan, trashOriginals: trash)
+        mediaStatus = "Organized files in \(plan.destination.path)"
+    }
+
+    func organizeCompleted() {
+        attempted.removeAll()
+        scheduleImports(manual: true)
+    }
+
+    private func scheduleImports(manual: Bool = false) {
+        guard mediaWorker == nil, let library, let api = engine?.rpc else { return }
+        let ids = items.filter {
+            $0.transfer.complete && $0.transfer.error == 0 && [0, 5, 6].contains($0.transfer.status)
+                && !destination($0).isEmpty && !organized.contains($0.id)
+                && !attempted.contains($0.id) && !organizing.contains($0.id)
+        }.map(\.id)
+        guard !ids.isEmpty else {
+            if manual { mediaStatus = "No new completed movies or shows to organize." }
+            return
+        }
+        mediaWorker = Task(priority: .utility) {
+            defer {
+                mediaWorker = nil
+                if autoCopy && !shuttingDown { scheduleImports() }
+            }
+            var completed = 0, failures = 0
+            for id in ids {
+                guard !Task.isCancelled, manual || autoCopy else { break }
+                guard let item = items.first(where: { $0.id == id }), item.transfer.complete,
+                      !destination(item).isEmpty, !organized.contains(id), organizing.insert(id).inserted else { continue }
+                defer { organizing.remove(id) }
+                attempted.insert(id)
+                mediaStatus = "Organizing \(completed + failures + 1) of \(ids.count) · \(item.title)"
+                let folder = URL(fileURLWithPath: destination(item))
+                do {
+                    let files = try await api.files(id)
+                    _ = try await library.copy(item, files: files, to: folder)
+                    organized.insert(id)
+                    completed += 1
+                } catch {
+                    failures += 1
+                    message = "\(item.title) · \(error.localizedDescription) Retry from Settings → Folders."
+                }
+            }
+            mediaStatus = "Organized \(completed) transfers" + (failures > 0 ? " · \(failures) need attention" : "")
+        }
     }
 
     func organize(_ item: Item, move: Bool) {
@@ -368,6 +495,7 @@ final class ClientModel {
                 } else {
                     let files = try await api.files(item.id)
                     let path = try await library.copy(item, files: files, to: root)
+                    organized.insert(item.id)
                     message = "Organized in \(path.lastPathComponent)"
                 }
                 await refresh()

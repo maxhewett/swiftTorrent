@@ -15,6 +15,7 @@ public struct Transfer: Decodable, Identifiable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case source = "hashString"
         case name, downloadDir, errorString, labels, status, peersConnected, queuePosition, bandwidthPriority, error
+        case secondsSeeding
         case rateDownload, rateUpload, sizeWhenDone, addedDate, eta, leftUntilDone, percentDone, metadataPercentComplete, uploadRatio
     }
 
@@ -36,6 +37,7 @@ public struct Transfer: Decodable, Identifiable, Equatable, Sendable {
     public let status, peersConnected, queuePosition, bandwidthPriority, error: Int
     public let rateDownload, rateUpload, sizeWhenDone, addedDate: Int64
     public let eta, leftUntilDone: Int64?
+    public let secondsSeeding: Int64?
     public let percentDone, metadataPercentComplete, uploadRatio: Double
     public var complete: Bool { job == nil && metadataPercentComplete == 1 && percentDone == 1 && sizeWhenDone > 0 }
     public var state: String {
@@ -154,9 +156,10 @@ public actor Transmission {
             "seed_ratio_limit": max(0, ratio)], as: Empty.self)
     }
 
-    public func transfers() async throws -> [Transfer] {
+    public func transfers(includeSeedTime: Bool = false) async throws -> [Transfer] {
         struct List: Decodable { let torrents: [Transfer] }
-        return try await call("torrent_get", ["fields": Transfer.fields], as: List.self).torrents
+        let fields = includeSeedTime ? Transfer.fields + ["seconds_seeding"] : Transfer.fields
+        return try await call("torrent_get", ["fields": fields], as: List.self).torrents
     }
 
     private static func validHash(_ hash: String) -> Bool {

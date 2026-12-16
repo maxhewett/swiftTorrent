@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.parse
 
-APP = Path(__file__).resolve().parents[1] / os.environ.get("ARTIFACT_DIR", "release-artifacts") / "swiftTorrent Next.app/Contents"
+APP = Path(__file__).resolve().parents[1] / os.environ.get("ARTIFACT_DIR", "release-artifacts") / "swiftTorrent.app/Contents"
 PIECE = bytes(range(256)) * 1024
 COUNT = 256
 SIZE = len(PIECE) * COUNT
@@ -227,9 +227,20 @@ def profile(app, root, seed):
             break
         time.sleep(1)
     assert progress()["percent_done"] == 1, progress()
-    assert (root / "swiftTorrent Next/test.mkv").read_bytes() == PIECE * COUNT
+    assert (root / "swiftTorrent/test.mkv").read_bytes() == PIECE * COUNT
     time.sleep(5)
+    organized = root / "TV/Offline Sample/Season 02/test.mkv"
+    for _ in range(12):
+        if organized.exists():
+            break
+        time.sleep(1)
+    assert organized.read_bytes() == (root / "swiftTorrent/test.mkv").read_bytes()
+    receipts = json.loads((root / "library.json").read_text())["receipts"]
+    assert list(receipts) == [hashlib.sha1(info).hexdigest()]
+    print("Verified automatic season import, receipt and intact seeding file", flush=True)
+    stamp = organized.stat().st_mtime_ns
     measure("Seeding", pids, 8)
+    assert organized.stat().st_mtime_ns == stamp
     if seed.posters:
         cached = list((root / "Posters").glob("*/*.jpg"))
         print(f"Poster requests: {len(seed.art_hits)}, JPEGs cached: {len(cached)}")

@@ -1,52 +1,54 @@
-# Sonarr and Radarr with swiftTorrent Next
+# Sonarr and Radarr with swiftTorrent
 
 ## Connect the download client
 
-Launch Next and open **Settings → Download Client**. In Sonarr or Radarr, go to **Settings → Download Clients → + → Transmission**. Use these values for apps running on the same Mac.
+Launch swiftTorrent and open **Settings → Download Client**. In Sonarr or Radarr, go to **Settings → Download Clients → + → Transmission**. Use these values for apps running on the same Mac.
 
 | Setting | Value |
 | --- | --- |
 | Host | `127.0.0.1` |
-| Port | `19091` |
+| Port | As shown in Settings, usually `19091` |
 | SSL | Off for local loopback |
 | URL base | Keep the Transmission default of `/transmission/` |
 | Username | `swiftTorrent` |
-| Password | Use the copy button beside **Password** in Next |
+| Password | Use the copy button beside **Password** in swiftTorrent |
 | Category | `tv` for Sonarr and `movies` for Radarr |
 
-Use **Test** before saving. The RPC endpoint is `/transmission/rpc`. **Open Web UI** in Next opens the bundled [Transmission web client](http://127.0.0.1:19091/transmission/web/) with the same credentials. Keep Next running while the services need access.
+Use **Test** before saving. The RPC endpoint is `/transmission/rpc`. **Open Web UI** in swiftTorrent opens the bundled [Transmission web client](http://127.0.0.1:19091/transmission/web/) with the same credentials. Keep swiftTorrent running while the services need access.
+
+Upgrades from 0.35 also listen locally on the previous Web UI port (normally 8080) for POST requests to `/transmission/rpc` and `/api/arr/grab`. The compatibility RPC endpoint honors your previous login, including an empty login if you had none. Use `127.0.0.1` or `localhost`. If the old port was 19091, the private engine moves to 19092. The old browser UI and LAN binding are no longer provided.
 
 The RPC listener and the separate metadata listener bind to IPv4 loopback. A container or another host has its own loopback address. In that setup, arrange a private tunnel to the Mac and configure remote path mappings if the service sees a different filesystem path. Keep the metadata listener private because it accepts local callbacks without a password.
 
 ## Connect posters
 
-1. Open **Settings → Posters** in Next. Choose **Connect…** next to a service and enter the URL that this Mac uses to reach it. Include any reverse proxy base path, such as `https://media.example/sonarr`. Next appends `/api/v3` automatically. Use the final address because redirects are blocked.
+1. Open **Settings → Posters** in swiftTorrent. Choose **Connect…** next to a service and enter the URL that this Mac uses to reach it. Include any reverse proxy base path, such as `https://media.example/sonarr`. swiftTorrent appends `/api/v3` automatically. Use the final address because redirects are blocked.
 2. Copy the service’s API key from its **Settings → General → Security** page. Paste it in the secure field and choose **Test & Connect**. Use HTTPS outside loopback. The URL and key are stored together in macOS Keychain after the service identifies itself.
-3. For new grabs, replace any copied scripts with the versions bundled with Beta 3 or later or use the JSON On Grab webhook. These include the service’s own series or movie ID. An older callback with a TVDB or TMDB ID can also resolve a poster from that service’s library.
+3. For new grabs, replace any copied scripts with the bundled versions or use the JSON On Grab webhook. These include the service’s own series or movie ID. An older callback with a TVDB or TMDB ID can also resolve a poster from that service’s library.
 
-For a TV or movie transfer without a usable ID, Next checks up to 1,000 queue entries for an exact download ID. It reuses matches after the import leaves the queue. An item already gone from the queue with no saved match may keep the local illustration. The app never searches external image sites or guesses by filename.
+For a TV or movie transfer without a usable ID, swiftTorrent checks up to 1,000 queue entries for an exact download ID. It reuses matches after the import leaves the queue. An item already gone from the queue with no saved match may keep the local illustration. The app never searches external image sites or guesses by filename.
 
-The app requests the service’s 500-pixel poster on demand. Episodes of the same series share a cache entry. It writes downsampled JPEGs under `~/Library/Caches/swiftTorrent Next/Posters`, with an 8 MiB decoded image cache per service and periodic disk trimming to 64 MiB per server. After seven days, loading the artwork tries a refresh and falls back to the saved image if the server is unavailable. Right-click a transfer and choose **Refresh Poster** to retry sooner.
+The app requests the service’s 500-pixel poster on demand. Episodes of the same series share a cache entry. It writes downsampled JPEGs under `~/Library/Caches/swiftTorrent/Posters`, with an 8 MiB decoded image cache per service and periodic disk trimming to 64 MiB per server. After seven days, loading the artwork tries a refresh and falls back to the saved image if the server is unavailable. Right-click a transfer and choose **Refresh Poster** to retry sooner.
 
 To change an address or key, open the menu beside **Test** and choose **Edit Connection…**. The old connection stays active until the new one passes its test.
 
-**Disconnect** removes the connection from Keychain and returns to local illustrations. It leaves cached files on disk. To clear all saved artwork and matches, quit Next and remove only the Posters cache directory above.
+**Disconnect** removes the connection from Keychain and returns to local illustrations. It leaves cached files on disk. To clear all saved artwork and matches, quit swiftTorrent and remove only the Posters cache directory above.
 
 ## Usenet and the shared queue
 
 Keep SABnzbd configured as a download client in Sonarr or Radarr. In swiftTorrent, connect the same SABnzbd server under **Settings → SABnzbd** and configure **Settings → Posters** as above. No additional download client or script is needed for current queue matches.
 
-Next joins SABnzbd job IDs to the download IDs returned by [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/Sonarr.Api.V3/Queue/QueueController.cs) and [Radarr](https://github.com/Radarr/Radarr/blob/develop/src/Radarr.Api.V3/Queue/QueueController.cs). It requests series and episode details or movie details with the queue page. One cached lookup per service supplies both transfer metadata and poster matches. If the download appears before the metadata, Next retries twice at roughly one-minute intervals while the window is visible. On Grab callbacks take precedence and survive a restart.
+swiftTorrent joins SABnzbd job IDs to the download IDs returned by [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/Sonarr.Api.V3/Queue/QueueController.cs) and [Radarr](https://github.com/Radarr/Radarr/blob/develop/src/Radarr.Api.V3/Queue/QueueController.cs). It requests series and episode details or movie details with the queue page. One cached lookup per service supplies both transfer metadata and poster matches. If the download appears before the metadata, swiftTorrent retries twice at roughly one-minute intervals while the window is visible. On Grab callbacks take precedence and survive a restart.
 
-Episodes with the same series ID share a poster across both sources. SABnzbd controls run on the connected server. The dedicated SABnzbd view retains server order and whole-queue pause and resume. If multiple jobs are downloading, the sidebar includes their combined speed and the app leaves individual Usenet rates unspecified.
+Episodes with the same series ID share a poster across both sources. SABnzbd controls run on the connected server. Use the cloud menu in Transfers to filter by source or pause and resume the Usenet queue. If multiple jobs are downloading, the sidebar includes their combined speed and the app leaves individual Usenet rates unspecified.
 
 ## Optional On Grab metadata
 
-The download client works without scripts. A grab callback adds title, year, IDs and episode details keyed by torrent hash or SABnzbd job ID. Next accepts a callback before or after the transfer appears.
+The download client works without scripts. A grab callback adds title, year, IDs and episode details keyed by torrent hash or SABnzbd job ID. swiftTorrent accepts a callback before or after the transfer appears.
 
-1. Choose **Show Scripts** in Next. Select the matching `sonarr_swifttorrent_grab.sh` or `radarr_swifttorrent_grab.sh`. Copy it to a stable executable location accessible to the service account if needed.
+1. Choose **Show Scripts** in swiftTorrent. Select the matching `sonarr_swifttorrent_grab.sh` or `radarr_swifttorrent_grab.sh`. Copy it to a stable executable location accessible to the service account if needed.
 2. In the service, choose **Settings → Connect → + → Custom Script**. Enable **On Grab** and choose the script. The scripts require a POSIX shell and curl.
-3. **Test** checks that the script runs. A real grab is required to confirm the metadata match. Select the transfer in Next and check its source, title and IDs.
+3. **Test** checks that the script runs. A real grab is required to confirm the metadata match. Select the transfer in swiftTorrent and check its source, title and IDs.
 
 The scripts POST to `http://127.0.0.1:18180/api/arr/grab`. For a private tunnel set `SWIFTTORRENT_WEBUI_BASE_URL` to the forwarded callback origin, including the port and excluding the path. The scripts do not need an API key. Alternatively use an **On Grab** webhook posting JSON to the same URL. The receiver needs a torrent hash or a `SABnzbd_nzo_…` job ID and a movie or series title.
 

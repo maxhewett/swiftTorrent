@@ -32,6 +32,12 @@ private func demoQueue(paused: Bool = false) throws -> SABQueue {
     let torrent = try Item(fixture("a", status: 4, down: 800), grab: nil)
     let mixed = [torrent] + rows
     #expect(mixed.filter(filter.matches) == rows)
+    filter.search = ""
+    filter.source = .torrent
+    #expect(mixed.filter(filter.matches) == [torrent])
+    filter.source = .usenet
+    filter.category = .movie
+    #expect(mixed.filter(filter.matches) == [rows[1]])
     #expect(Item.sorted(mixed, by: .speed).first?.id == active.id)
     let paused = try demoQueue(paused: true)
     #expect(paused.transfers.allSatisfy { $0.status == 0 && $0.rateDownload == 0 })

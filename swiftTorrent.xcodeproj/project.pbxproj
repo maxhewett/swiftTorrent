@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		DF00000000000000000000B2 /* Assets.xcassets */ = {isa = PBXBuildFile; fileRef = DF00000000000000000000A2; };
+		DF00000000000000000000B1 /* swiftTorrent.icon */ = {isa = PBXBuildFile; fileRef = DF00000000000000000000A1; };
+		DF00000000000000000000B0 /* AppUpdater.swift */ = {isa = PBXBuildFile; fileRef = DF00000000000000000000A0; };
 		507A10012F00000100000001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 507A10032F00000100000001 /* Sparkle */; };
 		508800002EF103C10003BEB5 /* fusion.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 5088B1862EF103C00003BEB5 /* fusion.hpp */; };
 		508800012EF103C10003BEB5 /* prior_impl.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 508894E52EF103C00003BEB5 /* prior_impl.hpp */; };
@@ -16449,6 +16452,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		DF00000000000000000000A2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = swiftTorrent/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		DF00000000000000000000A1 /* swiftTorrent.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = swiftTorrent/swiftTorrent.icon; sourceTree = SOURCE_ROOT; };
+		DF00000000000000000000A0 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = swiftTorrent/AppUpdater.swift; sourceTree = SOURCE_ROOT; };
 		508808D32EF120520003BEB5 /* libboost_atomic.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; path = libboost_atomic.dylib; sourceTree = "<group>"; };
 		508883C02EF103550003BEB5 /* libboost_filesystem.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; path = libboost_filesystem.dylib; sourceTree = "<group>"; };
 		508883C12EF103550003BEB5 /* libcrypto.3.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; path = libcrypto.3.dylib; sourceTree = "<group>"; };
@@ -32839,6 +32845,11 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		DF00000000000000000000C0 /* Sources */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources;
+			sourceTree = "<group>";
+		};
 		508B992A2EEE30B7000B877D /* swiftTorrent */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -32863,13 +32874,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				507A10012F00000100000001 /* Sparkle in Frameworks */,
-				50B5C2A82EF13BAA007F233D /* Swifter in Frameworks */,
-				508883C92EF103550003BEB5 /* libcrypto.3.dylib in Frameworks */,
-				508883CA2EF103550003BEB5 /* libtorrent-rasterbar.2.0.11.dylib in Frameworks */,
-				508883CB2EF103550003BEB5 /* libboost_filesystem.dylib in Frameworks */,
-				508883CC2EF103550003BEB5 /* libssl.3.dylib in Frameworks */,
-				50F35E032EEE3624007EF828 /* TorrentCore.framework in Frameworks */,
-				508808D52EF120520003BEB5 /* libboost_atomic.dylib in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -59786,7 +59790,7 @@
 			children = (
 				50B5C2AE2EF147A3007F233D /* WebUI */,
 				508883C42EF103550003BEB5 /* Frameworks */,
-				508B992A2EEE30B7000B877D /* swiftTorrent */,
+				DF00000000000000000000C0 /* Sources */,
 				50F35DFC2EEE3624007EF828 /* TorrentCore */,
 				508B99292EEE30B7000B877D /* Products */,
 				C326B76A3082054F00B0B6FA /* Recovered References */,
@@ -76189,24 +76193,18 @@
 				508B99242EEE30B7000B877D /* Sources */,
 				508B99252EEE30B7000B877D /* Frameworks */,
 				508B99262EEE30B7000B877D /* Resources */,
-				50F35E052EEE3624007EF828 /* Embed Frameworks */,
-				508883AB2EF0F7C50003BEB5 /* Embed Dylibs */,
-				508883B42EF0F8C50003BEB5 /* ShellScript */,
-				508808CE2EF10C160003BEB5 /* ShellScript */,
-				50B5C2A52EF13998007F233D /* ShellScript */,
+				DF00000000000000000000D0 /* Embed Transmission */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				50F35E022EEE3624007EF828 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				508B992A2EEE30B7000B877D /* swiftTorrent */,
+				DF00000000000000000000C0 /* Sources */,
 			);
 			name = swiftTorrent;
 			packageProductDependencies = (
 				507A10032F00000100000001 /* Sparkle */,
-				50B5C2A72EF13BAA007F233D /* Swifter */,
 			);
 			productName = swiftTorrent;
 			productReference = 508B99282EEE30B7000B877D /* swiftTorrent.app */;
@@ -76284,8 +76282,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				50B5C2AF2EF147A4007F233D /* WebUI in Resources */,
-				70A100000000000000000001 /* ArrScripts in Resources */,
+				DF00000000000000000000B1 /* swiftTorrent.icon */,
+				DF00000000000000000000B2 /* Assets.xcassets */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -76299,6 +76297,18 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		DF00000000000000000000D0 /* Embed Transmission */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Embed Transmission";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/scripts/embed-engine.sh\"\n";
+		};
 		508808CC2EF1058A0003BEB5 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -76378,6 +76388,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DF00000000000000000000B0 /* AppUpdater.swift */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -76529,17 +76540,16 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 035;
+				CURRENT_PROJECT_VERSION = 036;
 				DEVELOPMENT_TEAM = FHXMYC956U;
 				ENABLE_APP_SANDBOX = NO;
-				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_ARCHS = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/Frameworks/Headers";
-				INFOPLIST_FILE = swiftTorrent/Info.plist;
+				INFOPLIST_FILE = Packaging/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = swiftTorrent;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -76548,14 +76558,8 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/Frameworks",
 				);
-				LIBRARY_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/Frameworks",
-					"$(PROJECT_DIR)/Frameworks",
-					"$(PROJECT_DIR)/Frameworks/Headers",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.35;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.36;
 				PRODUCT_BUNDLE_IDENTIFIER = com.maxhewett.swiftTorrent;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -76564,16 +76568,13 @@
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
 				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
 				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
-				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = YES;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUEnableAutomaticChecks = YES;
 				SUFeedURL = "https://maxhewett.github.io/swiftTorrent/appcast.xml";
 				SUPublicEDKey = "rxaJsfCpTKtpqRubSfkJwKnztT5S8RHsdAueuT+jKck=";
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -76587,7 +76588,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 035;
+				CURRENT_PROJECT_VERSION = 036;
 				DEVELOPMENT_TEAM = FHXMYC956U;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -76596,8 +76597,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_ARCHS = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/Frameworks/Headers";
-				INFOPLIST_FILE = swiftTorrent/Info.plist;
+				INFOPLIST_FILE = Packaging/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = swiftTorrent;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -76606,14 +76606,8 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/Frameworks",
 				);
-				LIBRARY_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/Frameworks",
-					"$(PROJECT_DIR)/Frameworks",
-					"$(PROJECT_DIR)/Frameworks/Headers",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.35;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.36;
 				PRODUCT_BUNDLE_IDENTIFIER = com.maxhewett.swiftTorrent;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -76622,16 +76616,13 @@
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
 				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
 				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
-				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = YES;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUEnableAutomaticChecks = YES;
 				SUFeedURL = "https://maxhewett.github.io/swiftTorrent/appcast.xml";
 				SUPublicEDKey = "rxaJsfCpTKtpqRubSfkJwKnztT5S8RHsdAueuT+jKck=";
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};

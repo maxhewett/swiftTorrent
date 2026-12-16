@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 @propertyWrapper
 struct MotionPreference: DynamicProperty {
@@ -266,7 +268,7 @@ struct TransferMenu: View {
         }.disabled(!model.canControl(item))
         if let job = item.transfer.job {
             SABJobActions(sab: model.sab, job: job).disabled(!model.canControl(item))
-            Button("Show SABnzbd Queue") { model.showingSAB = true }
+            if let base = model.sab.base { Link("Open SABnzbd", destination: base) }
         } else {
             Button(item.transfer.bandwidthPriority > 0 ? "Normal Priority" : "Boost") {
                 model.command(.boost(item.transfer.bandwidthPriority <= 0), item: item)

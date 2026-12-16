@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 struct ClientSetup: View {
     let model: ClientModel
@@ -20,6 +22,10 @@ struct ClientSetup: View {
                 field("Username", "swiftTorrent")
                 Divider()
                 field("Password", model.engine?.password, secure: true)
+            }
+            if let port = model.legacyPort {
+                Text("Earlier clients can keep using 127.0.0.1 on port \(String(port)) with their previous credentials.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             SettingsGroup("On Grab") {
                 field("Callback", "http://127.0.0.1:\(model.grabPort)/api/arr/grab")

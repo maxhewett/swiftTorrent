@@ -68,13 +68,14 @@ import Testing
 }
 
 func fixture(_ name: String, status: Int = 0, priority: Int = 0,
-                     progress: Double = 1, directory: String = "/tmp", down: Int = 0, up: Int = 0) throws -> Transfer {
+                     progress: Double = 1, directory: String = "/tmp", down: Int = 0, up: Int = 0,
+                     seeded: Int = 0, ratio: Double = 0) throws -> Transfer {
     let values: [String: Any] = [
         "hash_string": String(repeating: String(name.prefix(1)), count: 40),
         "name": name, "download_dir": directory, "error_string": "", "labels": [String](),
         "status": status, "peers_connected": 0, "queue_position": 0, "bandwidth_priority": priority,
         "error": 0, "rate_download": down, "rate_upload": up, "size_when_done": 3,
-        "added_date": 1, "percent_done": progress, "metadata_percent_complete": 1, "upload_ratio": 0
+        "added_date": 1, "percent_done": progress, "metadata_percent_complete": 1, "upload_ratio": ratio, "seconds_seeding": seeded
     ]
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase

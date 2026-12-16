@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(TorrentKit)
 import TorrentKit
+#endif
 
 /// Small local illustrations. The same series keeps the same artwork as
 /// episodes arrive, without fetching images or exposing titles to a service.
