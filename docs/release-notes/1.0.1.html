@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>swiftTorrent 1.0.1</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      padding: 32px 20px 48px;
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f4f6f8;
+      color: #0f1720;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 20px 60px rgba(15, 23, 32, 0.10);
+    }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { margin: 0 0 24px; color: #52606d; font-size: 14px; }
+    p { margin: 0 0 16px; }
+    a { color: #0a67a3; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b1015; color: #edf2f7; }
+      main {
+        background: rgba(15, 23, 32, 0.88);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      }
+      .meta { color: #9fb0c2; }
+      a { color: #73c3ff; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>swiftTorrent 1.0.1</h1>
+    <p class="meta">Web dashboard</p>
+    <p>Choose <strong>Window → Open Web UI</strong> to manage torrents and SABnzbd jobs together. Browse cached posters, expand shows by season, add downloads and explore recent speeds on the interactive graph.</p>
+    <p>To use a phone or another computer, choose your Mac’s home network address in <strong>Settings → Web UI</strong>. Open the displayed address on the other device and enter the access key. Sharing is off by default. Use only on a trusted network because HTTP is unencrypted. Never forward the port to the internet.</p>
+    <p>The dashboard skips unchanged queue data and stops polling in hidden tabs. Compact mode and reduced motion are available in web settings.</p>
+    <p><strong>Upgrading from 0.35?</strong> Connect your download drives and pause selective downloads first. Transmission rechecks existing data. Review file selections before resuming. Pure v2 magnets and prior upload totals cannot migrate.</p>
+  </main>
+</body>
+</html>
