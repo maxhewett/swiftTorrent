@@ -7,6 +7,7 @@ struct Inspector: View {
     let item: Item
     let close: () -> Void
     let remove: () -> Void
+    @Environment(\.openSettings) private var openSettings
     @State private var move = false
     @State private var preview = false
 
@@ -115,7 +116,10 @@ struct Inspector: View {
             }.buttonStyle(.link).lineLimit(2).truncationMode(.middle).help(t.downloadDir)
             if item.kind != .other {
                 if model.destination(item).isEmpty {
-                    SettingsLink { Text("Choose library folders…") }
+                    Button("Choose Media Folders…") {
+                        model.preferences = .folders
+                        openSettings()
+                    }
                 } else {
                     HStack {
                         Button("Copy Media") { model.organize(item, move: false) }
@@ -221,102 +225,5 @@ struct AddView: View {
             }
         }.padding(24).frame(width: 490).onAppear { editing = true }
             .onDisappear { model.addInput = "" }
-    }
-}
-
-struct Preferences: View {
-    enum Page: String, CaseIterable { case transfers = "Transfers", artwork = "Posters", clients = "Sonarr & Radarr" }
-    @Bindable var model: ClientModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var downloads = ""
-    @State private var limit = 5
-    @State private var ratio = 0.0
-    @State private var movies = ""
-    @State private var shows = ""
-    @State private var automatic = false
-    @AppStorage("reduceMotion") private var reduceMotion = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker("Settings", selection: $model.preferences) {
-                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().padding(.top, 20)
-            Form {
-                switch model.preferences {
-                case .transfers:
-                    Section("Transfers") {
-                        directory("Downloads", $downloads)
-                        Stepper("Active downloads  \(limit)", value: $limit, in: 1...100)
-                        TextField("Stop seeding at ratio (0 for unlimited)", value: $ratio, format: .number)
-                    }
-                    Section("Library") {
-                        directory("Movies", $movies)
-                        directory("TV shows", $shows)
-                        Toggle("Copy completed Radarr and Sonarr media automatically", isOn: $automatic)
-                        Text("Leave this off when Sonarr or Radarr handles imports. Copy keeps the original for seeding.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Section("Appearance") {
-                        Toggle("Reduce motion", isOn: $reduceMotion)
-                        Text("The macOS Reduce Motion setting always takes priority.").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Button("Apply") {
-                        model.applySettings(downloads: downloads, limit: limit, ratio: ratio, movies: movies, shows: shows, automatic: automatic)
-                        dismiss()
-                    }.disabled(!model.online || downloads.isEmpty || ratio < 0).keyboardShortcut(.defaultAction)
-                case .artwork:
-                    Section {
-                        Text("Use each server’s URL and API key from Settings → General. Keys are saved to macOS Keychain after a successful test.")
-                        Text("Posters stay on this Mac for offline use. Use HTTPS for remote servers.").foregroundStyle(.secondary)
-                    }
-                    ForEach(MediaService.allCases, id: \.self) { service in
-                        ServerForm(service: service, artwork: model.artwork)
-                    }
-                case .clients:
-                    Section("Sonarr & Radarr") {
-                        LabeledContent("Transmission", value: "127.0.0.1  ·  " + String(model.rpcPort))
-                        LabeledContent("Username", value: "swiftTorrent")
-                        Button("Copy RPC Password") {
-                            if let password = model.engine?.password {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(password, forType: .string)
-                            }
-                        }
-                        LabeledContent("On Grab", value: "http://127.0.0.1:" + String(model.grabPort) + "/api/arr/grab")
-                        HStack {
-                            Button("Show Scripts") {
-                                if let folder = Bundle.main.resourceURL?.appendingPathComponent("ArrScripts") { NSWorkspace.shared.open(folder) }
-                            }
-                            Link("Open Web UI", destination: URL(string: "http://127.0.0.1:\(model.rpcPort)/transmission/web/")!)
-                        }
-                    }
-                    Section("On Grab") {
-                        Text("Choose the bundled script in each service’s Connect settings. The callback supplies exact titles and IDs even after imports leave the queue.")
-                        Button("Set Up Posters…") { model.preferences = .artwork }
-                    }
-                }
-            }.formStyle(.grouped)
-        }.frame(width: 540, height: 610)
-        .onAppear {
-            downloads = model.downloadPath
-            limit = model.limit
-            ratio = model.seedRatio
-            movies = model.movies
-            shows = model.shows
-            automatic = model.autoCopy
-        }
-    }
-
-    private func directory(_ title: String, _ folder: Binding<String>) -> some View {
-        LabeledContent(title) {
-            Text(folder.wrappedValue.isEmpty ? "Not set" : folder.wrappedValue).lineLimit(1).truncationMode(.middle)
-            Button("Choose…") {
-                let panel = NSOpenPanel()
-                panel.canChooseFiles = false
-                panel.canChooseDirectories = true
-                panel.canCreateDirectories = true
-                if panel.runModal() == .OK, let url = panel.url { folder.wrappedValue = url.path }
-            }
-        }
     }
 }

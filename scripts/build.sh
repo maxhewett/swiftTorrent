@@ -19,7 +19,11 @@ cp LICENSE "$resources/Licenses/swiftTorrent"
 mkdir -p "$resources/ArrScripts"
 cp scripts/*_swifttorrent_grab.sh "$resources/ArrScripts/"
 chmod +x "$resources"/ArrScripts/*.sh
-xcrun actool swiftTorrent/swiftTorrent.icon --platform macosx --minimum-deployment-target 15.0 \
+mkdir "$scratch/Services.xcassets"
+cp swiftTorrent/Assets.xcassets/Contents.json "$scratch/Services.xcassets/"
+ditto swiftTorrent/Assets.xcassets/SonarrBadge.imageset "$scratch/Services.xcassets/SonarrBadge.imageset"
+ditto swiftTorrent/Assets.xcassets/RadarrBadge.imageset "$scratch/Services.xcassets/RadarrBadge.imageset"
+xcrun actool swiftTorrent/swiftTorrent.icon "$scratch/Services.xcassets" --platform macosx --minimum-deployment-target 15.0 \
     --app-icon swiftTorrent --compile "$resources" --output-partial-info-plist "$scratch/icons.plist"
 /usr/libexec/PlistBuddy -c "Merge '$scratch/icons.plist'" "$contents/Info.plist"
 identity="${SIGN_IDENTITY:--}"

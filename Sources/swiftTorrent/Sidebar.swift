@@ -11,11 +11,7 @@ extension Color {
     static let panel = Color(nsColor: .windowBackgroundColor)
 }
 
-enum QueueFilter: String, CaseIterable {
-    case all = "All Transfers", downloading = "Downloading", queued = "Queued", seeding = "Seeding"
-    case paused = "Paused", errors = "Needs Attention"
-    case movies = "Movies", shows = "TV Shows", other = "Other"
-
+extension QueueActivity {
     var icon: String {
         switch self {
         case .all: "tray.2"
@@ -24,24 +20,26 @@ enum QueueFilter: String, CaseIterable {
         case .seeding: "arrow.up.circle"
         case .paused: "pause.circle"
         case .errors: "exclamationmark.triangle"
-        case .movies: "film"
-        case .shows: "tv"
+        }
+    }
+}
+
+extension LibraryKind {
+    var symbol: String {
+        switch self {
+        case .movie: "film"
+        case .tv: "tv"
         case .other: "folder"
         }
     }
+}
 
-    func matches(_ item: Item) -> Bool {
-        switch self {
-        case .all: true
-        case .downloading: item.transfer.status == 4
-        case .queued: [1, 3, 5].contains(item.transfer.status)
-        case .seeding: item.transfer.status == 6
-        case .paused: item.transfer.status == 0
-        case .errors: item.transfer.error != 0
-        case .movies: item.kind == .movie
-        case .shows: item.kind == .tv
-        case .other: item.kind == .other
-        }
+struct AppMark: View {
+    let size: CGFloat
+    var body: some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable().interpolation(.high).frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
@@ -52,44 +50,27 @@ struct Bandwidth: Equatable {
 
 struct Sidebar: View {
     let model: ClientModel
-    @Binding var filter: QueueFilter
+    @Binding var filter: TransferFilter
     @MotionPreference private var reduceMotion
-    @Environment(\.openSettings) private var openSettings
     @Namespace private var highlight
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "swift").font(.system(size: 22)).foregroundStyle(Color.ocean.gradient)
+                AppMark(size: 36)
                 Text("swiftTorrent").font(.system(size: 18, weight: .bold, design: .rounded))
                 Spacer()
-            }.padding(.leading, 20).padding(.top, 32).frame(height: 74)
+            }.padding(.leading, 14).padding(.top, 32).frame(height: 74)
                 .background(WindowDragGestureArea())
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    section("Activity")
-                    ForEach([QueueFilter.all, .downloading, .queued, .seeding, .paused, .errors], id: \.self) { entry in
-                        link(entry)
-                    }
-                    section("Library").padding(.top, 13)
-                    ForEach([QueueFilter.movies, .shows, .other], id: \.self) { entry in link(entry) }
-                }.padding(.horizontal, 10).padding(.vertical, 12)
+                    section("Transfers")
+                    categoryMenu.padding(.bottom, 9)
+                    ForEach(QueueActivity.allCases, id: \.self) { entry in link(entry) }
+                }.padding(.horizontal, 10).padding(.vertical, 16)
             }
             Spacer(minLength: 8)
-            if model.artwork.connections.isEmpty && !model.artwork.isolated {
-                Button {
-                    model.preferences = .artwork
-                    openSettings()
-                } label: {
-                    HStack {
-                        Image(systemName: "photo.stack")
-                        Text("Connect posters").font(.callout.weight(.medium))
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption)
-                    }.foregroundStyle(.blue).contentShape(Rectangle())
-                }.buttonStyle(.plain).padding(.horizontal, 18).padding(.top, 6)
-            }
             Throughput(samples: model.samples)
             Divider().padding(.horizontal, 16)
             HStack(spacing: 7) {
@@ -108,12 +89,37 @@ struct Sidebar: View {
             .foregroundStyle(.secondary).padding(.leading, 11).padding(.bottom, 6)
     }
 
-    @ViewBuilder private func link(_ entry: QueueFilter) -> some View {
-        let selected = filter == entry
-        let count = model.items.count(where: entry.matches)
+    private var categoryMenu: some View {
+        Menu {
+            Picker("Category", selection: $filter.category) {
+                Text("All Categories").tag(nil as LibraryKind?)
+                Divider()
+                ForEach(LibraryKind.allCases, id: \.self) { kind in
+                    Label(kind.title, systemImage: kind.symbol).tag(Optional(kind))
+                }
+            }.pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: filter.category?.symbol ?? "line.3.horizontal.decrease.circle")
+                Text(filter.category?.title ?? "All Categories").font(.callout.weight(.medium))
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium))
+            }
+            .padding(.horizontal, 10).frame(height: 30)
+            .foregroundStyle(filter.category == nil ? Color.primary : Color.blue)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.82), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.11)))
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .padding(.horizontal, 5).help("Filter transfers by category")
+    }
+
+    @ViewBuilder private func link(_ entry: QueueActivity) -> some View {
+        let selected = filter.activity == entry
+        let count = model.items.count { filter.matchesCategory($0) && entry.matches($0) }
         if entry != .errors || count > 0 || selected {
             Button {
-                withAnimation(reduceMotion ? nil : .settle) { filter = entry }
+                withAnimation(reduceMotion ? nil : .settle) { filter.activity = entry }
             } label: {
                 HStack(spacing: 9) {
                     Image(systemName: entry.icon).font(.system(size: 15, weight: .medium)).frame(width: 19)

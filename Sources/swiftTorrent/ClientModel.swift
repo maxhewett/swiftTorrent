@@ -220,22 +220,27 @@ final class ClientModel {
         }
     }
 
-    func applySettings(downloads: String, limit: Int, ratio: Double, movies: String, shows: String, automatic: Bool) {
-        run { api in
-            try FileManager.default.createDirectory(atPath: downloads, withIntermediateDirectories: true)
-            try await api.configure(directory: downloads, limit: limit, ratio: ratio)
-            self.downloadPath = downloads
-            self.limit = limit
-            self.seedRatio = ratio
-            self.movies = movies
-            self.shows = shows
-            self.autoCopy = automatic
-            let defaults = UserDefaults.standard
-            defaults.set(self.movies, forKey: "movies")
-            defaults.set(self.shows, forKey: "shows")
-            defaults.set(self.autoCopy, forKey: "autoCopy")
-            self.message = "Settings saved"
+    func applySettings(_ draft: TransferSettings) async throws {
+        guard let api = engine?.rpc, online, !shuttingDown else { throw Failure("Waiting for the transfer engine.") }
+        guard let ratio = draft.ratio, draft.canSave else { throw Failure("Check the folder and seed ratio.") }
+        commandsInFlight += 1
+        defer { commandsInFlight -= 1 }
+        if downloadPath != draft.downloads || limit != draft.limit || seedRatio != ratio {
+            try FileManager.default.createDirectory(atPath: draft.downloads, withIntermediateDirectories: true)
+            try await api.configure(directory: draft.downloads, limit: draft.limit, ratio: ratio)
         }
+        downloadPath = draft.downloads
+        limit = draft.limit
+        seedRatio = ratio
+        movies = draft.movies
+        shows = draft.shows
+        autoCopy = draft.automatic
+        let defaults = UserDefaults.standard
+        defaults.set(movies, forKey: "movies")
+        defaults.set(shows, forKey: "shows")
+        defaults.set(autoCopy, forKey: "autoCopy")
+        defaults.set(draft.reduceMotion, forKey: "reduceMotion")
+        wake()
     }
 
     func destination(_ item: Item) -> String {

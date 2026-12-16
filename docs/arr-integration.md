@@ -2,7 +2,7 @@
 
 ## Connect the download client
 
-Launch Next and open **Settings → Sonarr & Radarr**. In Sonarr or Radarr, go to **Settings → Download Clients → + → Transmission**. Use these values for apps running on the same Mac.
+Launch Next and open **Settings → Download Client**. In Sonarr or Radarr, go to **Settings → Download Clients → + → Transmission**. Use these values for apps running on the same Mac.
 
 | Setting | Value |
 | --- | --- |
@@ -11,7 +11,7 @@ Launch Next and open **Settings → Sonarr & Radarr**. In Sonarr or Radarr, go t
 | SSL | Off for local loopback |
 | URL base | Keep the Transmission default of `/transmission/` |
 | Username | `swiftTorrent` |
-| Password | Use **Copy RPC Password** in Next |
+| Password | Use the copy button beside **Password** in Next |
 | Category | `tv` for Sonarr and `movies` for Radarr |
 
 Use **Test** before saving. The RPC endpoint is `/transmission/rpc`. **Open Web UI** in Next opens the bundled [Transmission web client](http://127.0.0.1:19091/transmission/web/) with the same credentials. Keep Next running while the services need access.
@@ -20,13 +20,15 @@ The RPC listener and the separate metadata listener bind to IPv4 loopback. A con
 
 ## Connect posters
 
-1. Open **Settings → Posters** in Next. For each service, enter the URL that this Mac uses to reach it. Include any reverse proxy base path, such as `https://media.example/sonarr`. Next appends `/api/v3` automatically. Use the final address because redirects are blocked.
+1. Open **Settings → Posters** in Next. Choose **Connect…** next to a service and enter the URL that this Mac uses to reach it. Include any reverse proxy base path, such as `https://media.example/sonarr`. Next appends `/api/v3` automatically. Use the final address because redirects are blocked.
 2. Copy the service’s API key from its **Settings → General → Security** page. Paste it in the secure field and choose **Test & Connect**. Use HTTPS outside loopback. The URL and key are stored together in macOS Keychain after the service identifies itself.
-3. For new grabs, replace any copied scripts with the Beta 3 versions or use the JSON On Grab webhook. These include the service’s own series or movie ID. An older callback with a TVDB or TMDB ID can also resolve a poster from that service’s library.
+3. For new grabs, replace any copied scripts with the versions bundled with Beta 3 or later or use the JSON On Grab webhook. These include the service’s own series or movie ID. An older callback with a TVDB or TMDB ID can also resolve a poster from that service’s library.
 
 For a TV or movie transfer without a usable ID, Next checks up to 1,000 queue entries for an exact download hash. It reuses matches after the import leaves the queue. An item already gone from the queue with no saved match may keep the local illustration. The app never searches external image sites or guesses by filename.
 
 The app requests the service’s 500-pixel poster on demand. Episodes of the same series share a cache entry. It writes downsampled JPEGs under `~/Library/Caches/swiftTorrent Next/Posters`, with an 8 MiB decoded image cache per service and periodic disk trimming to 64 MiB per server. After seven days, loading the artwork tries a refresh and falls back to the saved image if the server is unavailable. Right-click a transfer and choose **Refresh Poster** to retry sooner.
+
+To change an address or key, open the menu beside **Test** and choose **Edit Connection…**. The old connection stays active until the new one passes its test.
 
 **Disconnect** removes the connection from Keychain and returns to local illustrations. It leaves cached files on disk. To clear all saved artwork and matches, quit Next and remove only the Posters cache directory above.
 

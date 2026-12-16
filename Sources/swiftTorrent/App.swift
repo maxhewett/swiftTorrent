@@ -31,8 +31,7 @@ struct QueueView: View {
     @AppStorage("queueMode") private var mode = QueueMode.list
     @MotionPreference private var reduceMotion
     @Environment(\.openSettings) private var openSettings
-    @State private var filter = QueueFilter.all
-    @State private var search = ""
+    @State private var filter = TransferFilter()
     @State private var removal: Item?
     @State private var inspect = true
     @State private var dropping = false
@@ -40,12 +39,7 @@ struct QueueView: View {
     @AppStorage("queueOrder") private var order = Item.Order.activity
 
     private var rows: [Item] {
-        Item.sorted(model.items.filter { item in
-            filter.matches(item) &&
-                (search.isEmpty || item.title.localizedCaseInsensitiveContains(search) ||
-                 item.transfer.name.localizedCaseInsensitiveContains(search) ||
-                 item.detail.localizedCaseInsensitiveContains(search))
-        }, by: order)
+        Item.sorted(model.items.filter(filter.matches), by: order)
     }
 
     var body: some View {
@@ -124,16 +118,26 @@ struct QueueView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text(filter.rawValue).font(.system(size: 22, weight: .bold)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(filter.activity.rawValue).font(.system(size: 22, weight: .bold)).lineLimit(1)
+                if let category = filter.category {
+                    Button { filter.category = nil } label: {
+                        HStack(spacing: 5) {
+                            Text(category.title).font(.callout.weight(.medium))
+                            Image(systemName: "xmark.circle.fill").font(.caption)
+                        }.foregroundStyle(.blue)
+                    }.buttonStyle(.plain).help("Clear category filter")
+                }
+            }.layoutPriority(1)
             Spacer(minLength: 0)
             HStack(spacing: 7) {
                 Button("Find", systemImage: "magnifyingglass") { searching = true }
                     .labelStyle(.iconOnly).keyboardShortcut("f").buttonStyle(.plain)
-                TextField("Search transfers", text: $search)
+                TextField("Search transfers", text: $filter.search)
                     .textFieldStyle(.plain).focused($searching)
-                    .onExitCommand { search = ""; searching = false }
-                if !search.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly).buttonStyle(.plain)
+                    .onExitCommand { filter.search = ""; searching = false }
+                if !filter.search.isEmpty {
+                    Button("Clear", systemImage: "xmark.circle.fill") { filter.search = "" }.labelStyle(.iconOnly).buttonStyle(.plain)
                 }
             }
             .foregroundStyle(.secondary).padding(.horizontal, 10)
@@ -202,7 +206,7 @@ struct QueueView: View {
             } else {
                 Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(.secondary)
                 Text("No matching transfers").font(.title2.bold())
-                Button("Show All Transfers") { search = ""; filter = .all }
+                Button("Show All Transfers") { filter = TransferFilter() }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -129,3 +129,27 @@ func fixture(_ name: String, status: Int = 0, priority: Int = 0,
     let film = Item(try fixture("Example.Movie.2026.2160p.mkv"), grab: nil)
     #expect(film.title == "Example Movie" && film.year == 2026 && film.kind == .movie)
 }
+
+@Test func categoryNarrowsActivityAndSearchIndependently() throws {
+    let rows = try [
+        fixture("A.Film.2025.1080p.mkv", status: 4),
+        fixture("B.Series.S01E04.1080p.mkv", status: 4),
+        fixture("C.Film.2023.2160p.mkv", status: 0),
+        fixture("Debian.iso", status: 6)
+    ].map { Item($0, grab: nil) }
+    var filter = TransferFilter()
+    #expect(rows.filter(filter.matches).count == 4)
+    filter.category = .movie
+    #expect(rows.filter(filter.matchesCategory).map(\.title) == ["A Film", "C Film"])
+    filter.activity = .downloading
+    #expect(rows.filter(filter.matches).map(\.title) == ["A Film"])
+    filter.search = "S01E04"
+    #expect(rows.filter(filter.matches).isEmpty)
+    filter.category = nil
+    #expect(rows.filter(filter.matches).map(\.title) == ["B Series"])
+    filter.search = "1080p"
+    #expect(rows.filter(filter.matches).count == 2)
+    filter = TransferFilter()
+    filter.category = .other
+    #expect(rows.filter(filter.matches).map(\.title) == ["Debian.iso"])
+}

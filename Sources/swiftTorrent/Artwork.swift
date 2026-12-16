@@ -59,6 +59,13 @@ final class Artwork {
     private var root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("swiftTorrent Next/Posters", isDirectory: true)
 
+    func showCache() {
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(root)
+        } catch { NSApp.presentError(error) }
+    }
+
     func restore(scratch: URL?) async {
         if let scratch {
             isolated = true
@@ -150,69 +157,6 @@ struct Poster: View {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
                 loaded = Loaded(identity: identity, image: image)
             }
-        }
-    }
-}
-
-struct ServerForm: View {
-    let service: MediaService
-    let artwork: Artwork
-    @State private var address = ""
-    @State private var key = ""
-    @State private var busy = false
-    @State private var result: String?
-    @State private var error: String?
-    private var connection: Artwork.Connection? { artwork.connections[service] }
-
-    var body: some View {
-        Section {
-            HStack {
-                Label(service.rawValue, systemImage: service == .sonarr ? "tv" : "film").font(.headline)
-                Spacer()
-                if busy { ProgressView().controlSize(.small) }
-                if connection != nil {
-                    Label(result ?? "Saved", systemImage: "checkmark.circle.fill").foregroundStyle(Color.sea)
-                }
-            }
-            if let connection {
-                Text(connection.address).textSelection(.enabled)
-                HStack {
-                    Button("Test Connection") { perform { try await connection.store.test() } }
-                    Spacer()
-                    Button("Disconnect", role: .destructive) {
-                        perform {
-                            try await artwork.disconnect(service)
-                            address = connection.address
-                            return nil
-                        }
-                    }
-                }
-            } else {
-                TextField("Server URL", text: $address)
-                    .onAppear { if address.isEmpty { address = service.defaultURL } }
-                SecureField("API key", text: $key)
-                Button("Test & Connect") {
-                    perform {
-                        let status = try await artwork.connect(service, address: address, key: key)
-                        key = ""
-                        return status
-                    }
-                }.disabled(address.isEmpty || key.isEmpty)
-            }
-            if let issue = error ?? artwork.issues[service] {
-                Text(issue).foregroundStyle(.orange).font(.callout)
-            }
-        }.disabled(busy || artwork.isolated)
-    }
-
-    private func perform(_ action: @escaping @MainActor () async throws -> String?) {
-        busy = true
-        result = nil
-        error = nil
-        Task {
-            defer { busy = false }
-            do { result = try await action() }
-            catch { self.error = error.localizedDescription }
         }
     }
 }

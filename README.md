@@ -5,8 +5,8 @@ A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and late
 ## Try the beta
 
 1. Unzip `swiftTorrent-Next.zip` and open `swiftTorrent Next.app`. This local build is ad hoc signed. It has no notarization or automatic updates.
-2. Open **Settings** to choose the download folder, concurrent downloads and seed ratio. The default is `~/Downloads/swiftTorrent Next`.
-3. Use **Add Torrent** (⌘N) for magnets and files, or drop a torrent file onto the queue to start it immediately. Filter by activity or category, search with ⌘F, and sort by activity, name, progress, combined speed, size or date. Select a transfer to inspect its progress, priority, category or wanted files. Toggle the inspector with ⌘I. Removing a transfer from the Mac app keeps the files.
+2. Open **Settings → Transfers** to choose the download limit and seed ratio. Set the download location in **Settings → Folders** and select **Save Changes**. The default is `~/Downloads/swiftTorrent Next`.
+3. Use **Add Torrent** (⌘N) for magnets and files, or drop a torrent file onto the queue to start it immediately. Choose a category from **All Categories** under **Transfers**, then filter by activity or search with ⌘F. The counts reflect the selected category. Use the × beside the category in the queue heading to clear it without resetting search or activity. Select a transfer to inspect its progress, priority, category or wanted files. Toggle the inspector with ⌘I. Removing a transfer from the Mac app keeps the files.
 4. Follow the [Sonarr and Radarr setup guide](docs/arr-integration.md) for the native Transmission connection and optional On Grab metadata.
 
 The beta keeps its own engine state, password and metadata in `~/Library/Application Support/swiftTorrent Next`. It does not import the 0.35 queue, settings or partially downloaded data. Keep the two clients in separate download directories. Avoid having both clients manage the same release. Quitting Next shuts down its private engine.
@@ -19,7 +19,7 @@ The gallery uses static thumbnails and short transitions for user actions. Reduc
 
 ## Organize media
 
-If Sonarr or Radarr imports your downloads, keep automatic copying disabled. Otherwise choose movie and TV library roots in Settings. **Copy Media** copies completed, wanted media and sidecar files into folders such as `Film (2025)` or `Series/Season 02`. It preserves the original for seeding and reports a conflict if an existing file differs. Automatic copying requires an On Grab match and remembers successful imports across launches.
+If Sonarr or Radarr imports your downloads, keep automatic copying disabled. Otherwise choose destinations for movies and TV shows in **Settings → Folders**. **Copy Media** copies completed, wanted media and sidecar files into folders such as `Film (2025)` or `Series/Season 02`. It preserves the original for seeding and reports a conflict if an existing file differs. Automatic copying requires an On Grab match and remembers successful imports across launches.
 
 **Move Torrent** asks Transmission to relocate the entire payload after confirmation. It requires a new destination and changes the path seen by other clients. Use Copy Media to add an episode to an existing season folder.
 
