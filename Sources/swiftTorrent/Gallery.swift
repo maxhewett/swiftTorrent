@@ -118,7 +118,7 @@ struct PosterGallery: View {
     }
 
     private func reveal(_ columns: Int, scroll: ScrollViewProxy) {
-        if let item = model.current, let series = item.seriesID, series == expansion.series {
+        if let item = model.current, expansion.series != nil, !entries.contains(where: { $0.id == item.id }) {
             scroll.scrollTo(item.id)
         } else if let index = indexOfSelection {
             scroll.scrollTo(index / columns, anchor: .top)
@@ -229,8 +229,12 @@ private struct GalleryTile: View, Equatable {
                 .animation(reduceMotion ? nil : .settle, value: hovered)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(selected ? Color.blue : .primary).help(transfer.name)
+                HStack(spacing: 5) {
+                    Text(item.title).font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(selected ? Color.blue : .primary).help(transfer.name)
+                    Spacer(minLength: 0)
+                    SourceMark(transfer)
+                }
                 HStack(spacing: 5) {
                     Text(item.detail.isEmpty ? item.kind.title : item.detail)
                     Spacer(minLength: 0)
@@ -238,7 +242,7 @@ private struct GalleryTile: View, Equatable {
                         Text(rate(transfer.rateDownload)).foregroundStyle(.blue)
                     } else if transfer.rateUpload > 0 {
                         Text("↑ " + rate(transfer.rateUpload)).foregroundStyle(Color.sea)
-                    } else { Text(bytes(transfer.sizeWhenDone)) }
+                    } else { Text(transfer.job?.size ?? bytes(transfer.sizeWhenDone)) }
                 }.font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }.lineLimit(1)
         }
@@ -256,11 +260,18 @@ struct TransferMenu: View {
     let remove: (Item) -> Void
 
     var body: some View {
-        Button(item.transfer.status == 0 ? "Resume" : "Pause") {
-            model.command(item.transfer.status == 0 ? .start : .stop, item: item)
-        }
-        Button(item.transfer.bandwidthPriority > 0 ? "Normal Priority" : "Boost") {
-            model.command(.boost(item.transfer.bandwidthPriority <= 0), item: item)
+        let paused = item.transfer.individuallyPaused
+        Button(paused ? "Resume" : "Pause") {
+            model.command(paused ? .start : .stop, item: item)
+        }.disabled(!model.canControl(item))
+        if let job = item.transfer.job {
+            SABJobActions(sab: model.sab, job: job).disabled(!model.canControl(item))
+            Button("Show SABnzbd Queue") { model.showingSAB = true }
+        } else {
+            Button(item.transfer.bandwidthPriority > 0 ? "Normal Priority" : "Boost") {
+                model.command(.boost(item.transfer.bandwidthPriority <= 0), item: item)
+            }
+            Button("Show Download Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.transfer.downloadDir)) }
         }
         if let request = PosterRequest(item), model.artwork.connections[request.service] != nil {
             Button("Refresh Poster") {
@@ -271,8 +282,7 @@ struct TransferMenu: View {
                 }
             }
         }
-        Button("Show Download Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.transfer.downloadDir)) }
         Divider()
-        Button("Remove Transfer…") { remove(item) }
+        Button("Remove Transfer…") { remove(item) }.disabled(!model.canControl(item))
     }
 }

@@ -11,7 +11,10 @@ final class SABModel {
     private var restored = false
     private var revision = 0
     private(set) var connectionID = UUID()
-    private(set) var snapshot: SABQueue?
+    private var activeIDs = Set<String>()
+    private(set) var snapshot: SABQueue? {
+        didSet { activeIDs = Set(snapshot?.slots.map(\.id) ?? []) }
+    }
     private(set) var busy = false
     private(set) var refreshing = false
     private(set) var problem: String?
@@ -19,8 +22,15 @@ final class SABModel {
     var base: URL? { client?.base }
 
     func restore() async {
-        guard !restored, !isolated else { return }
+        guard !restored else { return }
         restored = true
+        if isolated {
+            if let port = ProcessInfo.processInfo.environment["ST_TEST_SAB_PORT"].flatMap(UInt16.init) {
+                client = try? SABClient(address: "http://127.0.0.1:\(port)/sabnzbd", key: "fixture")
+                connectionID = UUID()
+            }
+            return
+        }
         busy = true
         defer { busy = false }
         do {
@@ -76,6 +86,10 @@ final class SABModel {
         } catch {
             if current == revision && !Task.isCancelled { problem = error.localizedDescription }
         }
+    }
+
+    func canControl(_ job: SABJob) -> Bool {
+        !busy && problem == nil && activeIDs.contains(job.id)
     }
 
     func run(_ action: SABClient.Action) {

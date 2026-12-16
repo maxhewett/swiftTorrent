@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 
 APP = Path(__file__).resolve().parents[1] / os.environ.get("ARTIFACT_DIR", "release-artifacts") / "swiftTorrent Next.app/Contents"
 PIECE = bytes(range(256)) * 1024
@@ -39,6 +40,14 @@ class Seed(http.server.BaseHTTPRequestHandler):
                     key = hashlib.sha1(f"fixture-{index}".encode()).hexdigest()
                     field = "seriesId" if service == "Sonarr" else "movieId"
                     items.append({"downloadId": key.upper(), field: index % 6 + 1})
+            if self.server.usenet:
+                if service == "Sonarr":
+                    items.append(dict(downloadId="SABNZBD_NZO_SHOW", seriesId=1,
+                                      series=dict(id=1, title="Offline Sample"),
+                                      episode=dict(seasonNumber=2, episodeNumber=2)))
+                else:
+                    items.append(dict(downloadId="SABnzbd_nzo_film", movieId=2,
+                                      movie=dict(id=2, title="Movie Sample", year=2025)))
             data = json.dumps({"records": items, "totalRecords": len(items)}).encode()
             mime = "application/json"
         elif action == "mediacover" and tail[1] == "poster-500.jpg":
@@ -51,6 +60,22 @@ class Seed(http.server.BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        fields = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        if (self.path != "/sabnzbd/api" or fields.get("apikey") != ["fixture"]
+                or fields.get("mode") != ["queue"] or "name" in fields):
+            self.send_error(403)
+            return
+        self.server.sab_reads += 1
+        slots = [dict(nzo_id=f"SABnzbd_nzo_{name}", filename=f"sample-{name}", status="Paused",
+                      percentage=35, mb="256", mbleft="166.4") for name in ["show", "film"]]
+        data = json.dumps({"queue": dict(paused=True, slots=slots, noofslots_total=len(slots))}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -184,6 +209,8 @@ def profile(app, root, seed):
     assert len(rpc("torrent_get", fields=["id"])["torrents"]) == count + 1
     if seed.posters:
         assert seed.art_hits, "Gallery did not request any artwork. Check window visibility."
+    if seed.usenet:
+        assert seed.sab_reads > 0, "The mixed queue never requested SABnzbd jobs"
     measure("Paused", pids, 8)
     rpc("torrent_start", ids=[hashlib.sha1(info).hexdigest()])
     def progress():
@@ -216,18 +243,26 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("count", type=int, nargs="?", default=0)
     parser.add_argument("--posters", type=Path, help="Serve sample JPEGs from this folder to test the gallery")
+    parser.add_argument("--usenet", action="store_true", help="Add a simulated SABnzbd queue to the gallery")
     args = parser.parse_args()
+    if args.usenet and not args.posters:
+        parser.error("--usenet requires --posters")
     for port in [28180, 29091]:
         with socket.socket() as check:
             if check.connect_ex(("127.0.0.1", port)) == 0:
                 raise RuntimeError("The isolated profiling ports are busy.")
     with tempfile.TemporaryDirectory() as folder, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Seed) as seed:
         seed.count = args.count
+        seed.usenet = args.usenet
+        seed.sab_reads = 0
         seed.posters = sorted(args.posters.glob("*.jpg")) if args.posters else []
         seed.lock = threading.Lock()
         seed.art_hits = []
         env = dict(os.environ, TMPDIR=folder, PATH="/usr/bin:/bin")
         env.pop("ST_TEST_ART_PORT", None)
+        env.pop("ST_TEST_SAB_PORT", None)
+        if args.usenet:
+            env["ST_TEST_SAB_PORT"] = str(seed.server_port)
         launch = [str(APP / "MacOS/swiftTorrent"), "--isolated", "-ApplePersistenceIgnoreState", "YES"]
         if args.posters:
             if not seed.posters:

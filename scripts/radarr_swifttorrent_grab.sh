@@ -2,7 +2,7 @@
 set -eu
 
 if [ "${radarr_eventtype:-}" = "Test" ]; then
-  printf '%s\n' "swiftTorrent Radarr custom script is installed; On Grab will send the torrent hash and movie IDs."
+  printf '%s\n' "swiftTorrent Radarr custom script is installed; On Grab will send the download ID and movie IDs."
   exit 0
 fi
 

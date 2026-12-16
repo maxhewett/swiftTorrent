@@ -13,10 +13,20 @@ public enum QueueEntry: Identifiable, Sendable {
     }
 
     public static func grouped(_ sorted: [Item]) -> [QueueEntry] {
+        // Old grab scripts may only send TVDB IDs. Use a Sonarr ID as a
+        // bridge when both IDs appear on another episode of the same series.
+        var aliases = [Int: String]()
+        for item in sorted where item.kind == .tv {
+            if let local = item.grab?.mediaID, let key = item.seriesID, key.hasPrefix("tvdb:") {
+                aliases[local] = key
+            }
+        }
         var groups = [String: [Item]]()
         var order = [String]()
         for item in sorted {
-            let key = item.seriesID ?? item.id
+            let seriesKey = item.seriesID
+            let alias = seriesKey?.hasPrefix("sonarr:") == true ? item.grab?.mediaID.flatMap { aliases[$0] } : nil
+            let key = alias ?? seriesKey ?? item.id
             if groups[key] == nil { order.append(key) }
             groups[key, default: []].append(item)
         }
@@ -57,10 +67,14 @@ public struct Series: Identifiable, Sendable {
     public let download: Int64
     public let upload: Int64
     public let needsAttention: Bool
+    public let hasTorrents: Bool
+    public let hasUsenet: Bool
 
     fileprivate init(id: String, items: [Item]) {
         self.id = id
         count = items.count
+        hasTorrents = items.contains { $0.transfer.job == nil }
+        hasUsenet = items.contains { $0.transfer.job != nil }
         let bySeason = Dictionary(grouping: items, by: \.season)
         let sections = bySeason.map { number, rows in
             let ordered = rows.sorted { a, b in

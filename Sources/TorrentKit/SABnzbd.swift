@@ -1,23 +1,31 @@
 import Foundation
 
+private extension KeyedDecodingContainer {
+    func quantity(_ key: Key, unit: Double = 1) -> Int64? {
+        guard let value = (try? decode(Double.self, forKey: key)) ??
+                (try? decode(String.self, forKey: key)).flatMap(Double.init),
+              value.isFinite, value >= 0, value * unit < Double(Int64.max) else { return nil }
+        return Int64(value * unit)
+    }
+}
+
 public struct SABJob: Decodable, Identifiable, Equatable, Sendable {
     public let id, filename, status: String
     public let cat, priority, timeleft, size: String?
     public let progress: Double
+    public let totalBytes, remainingBytes, added: Int64?
     public var paused: Bool { status.lowercased() == "paused" }
 
     private enum CodingKeys: String, CodingKey {
         case id = "nzo_id"
-        case filename, status, cat, priority, timeleft, size, percentage
+        case filename, status, cat, priority, timeleft, size, percentage, mb, mbleft, time_added
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
         // Never accept the reserved 'all' target, a numeric position or a list of IDs.
-        guard id.hasPrefix("SABnzbd_nzo_"), id.count > 12,
-              id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
-                  (97...122).contains($0) || $0 == 95 || $0 == 45 }) else {
+        guard id.hasPrefix("SABnzbd_nzo_"), DownloadID.key(id) != nil else {
             throw Failure("Invalid job identifier from SABnzbd.")
         }
         filename = try fields.decode(String.self, forKey: .filename)
@@ -26,6 +34,9 @@ public struct SABJob: Decodable, Identifiable, Equatable, Sendable {
         priority = try fields.decodeIfPresent(String.self, forKey: .priority)
         timeleft = try fields.decodeIfPresent(String.self, forKey: .timeleft)
         size = try fields.decodeIfPresent(String.self, forKey: .size)
+        totalBytes = fields.quantity(.mb, unit: 1_048_576)
+        remainingBytes = fields.quantity(.mbleft, unit: 1_048_576)
+        added = fields.quantity(.time_added)
         let value = (try? fields.decode(Double.self, forKey: .percentage)) ??
             (try? fields.decode(String.self, forKey: .percentage)).flatMap(Double.init) ?? 0
         progress = value.isFinite ? max(0, min(value / 100, 1)) : 0
@@ -37,6 +48,46 @@ public struct SABQueue: Decodable, Sendable, Equatable {
     public let status, speed, sizeleft, timeleft: String?
     public fileprivate(set) var slots: [SABJob]
     fileprivate let noofslots_total: Int?
+    public let bytesPerSecond: Int64
+
+    private enum CodingKeys: String, CodingKey {
+        case paused, status, speed, sizeleft, timeleft, slots, noofslots_total, kbpersec
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        paused = try fields.decode(Bool.self, forKey: .paused)
+        status = try fields.decodeIfPresent(String.self, forKey: .status)
+        speed = try fields.decodeIfPresent(String.self, forKey: .speed)
+        sizeleft = try fields.decodeIfPresent(String.self, forKey: .sizeleft)
+        timeleft = try fields.decodeIfPresent(String.self, forKey: .timeleft)
+        slots = try fields.decode([SABJob].self, forKey: .slots)
+        noofslots_total = fields.quantity(.noofslots_total).map(Int.init)
+        bytesPerSecond = paused ? 0 : fields.quantity(.kbpersec, unit: 1024) ?? 0
+    }
+
+    public var transfers: [Transfer] {
+        // SAB reports queue throughput. Attribute it only when a single job is downloading.
+        let active = slots.count { $0.status.lowercased() == "downloading" }
+        return slots.enumerated().map { position, job in
+            let state = job.status.lowercased()
+            let downloading = !paused && state == "downloading"
+            let status = paused || job.paused ? 0 : downloading ? 4 : 3
+            let priority = switch job.priority?.lowercased() {
+            case "high", "force": 1
+            case "low": -1
+            default: 0
+            }
+            return Transfer(source: .usenet(job, queuePaused: paused), name: job.filename,
+                            downloadDir: "", errorString: "", labels: job.cat.map { [$0] } ?? [],
+                            status: status, peersConnected: 0, queuePosition: position, bandwidthPriority: priority,
+                            error: state == "failed" || state == "error" ? 1 : 0,
+                            rateDownload: downloading && active == 1 ? bytesPerSecond : 0,
+                            rateUpload: 0, sizeWhenDone: job.totalBytes ?? 0, addedDate: job.added ?? 0,
+                            eta: nil, leftUntilDone: job.remainingBytes, percentDone: job.progress,
+                            metadataPercentComplete: 1, uploadRatio: -1)
+        }
+    }
 }
 
 private final class RejectRedirects: NSObject, URLSessionTaskDelegate {

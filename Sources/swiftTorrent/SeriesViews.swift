@@ -96,9 +96,15 @@ struct SeriesHeader: View {
 
     private var name: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(series.cover.title).font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(expanded ? Color.blue : .primary)
-            Text(series.subtitle).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 5) {
+                Text(series.cover.title).font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(expanded ? Color.blue : .primary)
+                if gallery { SourceMark(series) }
+            }
+            HStack(spacing: 5) {
+                if !gallery { SourceMark(series) }
+                Text(series.subtitle).font(.caption).foregroundStyle(.secondary)
+            }
         }.lineLimit(1)
     }
 
@@ -165,6 +171,7 @@ struct EpisodeRow: View {
         let layout = Columns(width: width)
         HStack(spacing: layout.gap) {
             HStack(spacing: 12) {
+                SourceMark(t)
                 Text(item.episodeLabel ?? "Pack").font(.callout.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.secondary).lineLimit(1).frame(minWidth: 58, alignment: .leading)
                 Text(item.episodeTitle).lineLimit(1).truncationMode(.tail).help(t.name)

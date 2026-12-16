@@ -15,6 +15,20 @@ public enum LibraryKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
+// *arr sometimes changes the case of a download ID. The two accepted
+// formats are disjoint. Normalized keys are only for joins and UI selection.
+enum DownloadID {
+    static func key(_ value: String) -> String? {
+        let id = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if [40, 64].contains(id.utf8.count), id.allSatisfy(\.isHexDigit) { return id }
+        let prefix = "sabnzbd_nzo_"
+        guard id.hasPrefix(prefix), id.count > prefix.count, id.utf8.count <= 256,
+              id.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) || $0 == 95 || $0 == 45 })
+        else { return nil }
+        return id
+    }
+}
+
 public struct Grab: Codable, Sendable, Equatable {
     public let hash, source, title: String
     public let year, season: Int?
@@ -22,6 +36,18 @@ public struct Grab: Codable, Sendable, Equatable {
     public let episodes: [Int]
     public let ids: [String: String]
     public var kind: LibraryKind { source == "sonarr" ? .tv : .movie }
+
+    init(key: String, service: MediaService, mediaID: Int, title: String, year: Int?,
+         season: Int?, episodes: [Int], ids: [String: String]) {
+        hash = key
+        source = service.rawValue.lowercased()
+        self.mediaID = mediaID
+        self.title = title
+        self.year = year
+        self.season = season
+        self.episodes = episodes
+        self.ids = ids
+    }
 
     public init(body: Data) throws {
         var fields: [String: String] = [:]
@@ -49,11 +75,10 @@ public struct Grab: Codable, Sendable, Equatable {
             for item in parsed.queryItems ?? [] { fields[item.name.lowercased()] = item.value }
         }
         let raw = fields["downloadid"] ?? fields["hash"] ?? ""
-        let key = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard [40, 64].contains(key.count), key.allSatisfy(\.isHexDigit),
+        guard let key = DownloadID.key(raw),
               let origin = fields["source"]?.lowercased(), ["sonarr", "radarr"].contains(origin),
               let name = fields["title"]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
-            throw Failure("A valid download hash, source and title are required.")
+            throw Failure("A valid torrent hash or SABnzbd job ID, source and title are required.")
         }
         hash = key
         source = origin
@@ -114,8 +139,13 @@ public struct Item: Identifiable, Equatable, Sendable {
     public init(_ transfer: Transfer, grab: Grab?) {
         self.transfer = transfer
         self.grab = grab
-        let path = URL(fileURLWithPath: transfer.downloadDir).lastPathComponent
-        let given = transfer.labels.compactMap(LibraryKind.match).first ?? grab?.kind ?? LibraryKind.match(path)
+        let category = transfer.labels.compactMap(LibraryKind.match).first
+        let given: LibraryKind?
+        if transfer.job != nil {
+            given = grab?.kind ?? category
+        } else {
+            given = category ?? grab?.kind ?? LibraryKind.match(URL(fileURLWithPath: transfer.downloadDir).lastPathComponent)
+        }
         let name = transfer.name as NSString
         let range = NSRange(location: 0, length: name.length)
         let show = given == .movie ? nil : Self.show.firstMatch(in: transfer.name, range: range)

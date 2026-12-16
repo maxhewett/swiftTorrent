@@ -74,10 +74,10 @@ struct Sidebar: View {
                 .background(WindowDragGestureArea())
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    section("Torrents")
+                    section("Transfers")
                     ForEach(QueueActivity.allCases, id: \.self) { entry in link(entry) }
                     categories.padding(.top, height > 580 ? 12 : 3)
-                    section("Usenet").padding(.top, height > 580 ? 18 : 6)
+                    section("Server queue").padding(.top, height > 580 ? 18 : 6)
                     sabLink
                 }.padding(.horizontal, 10).padding(.vertical, height > 580 ? 16 : 5)
             }
@@ -154,7 +154,9 @@ struct Sidebar: View {
                 Image(systemName: "arrow.down.square.fill").font(.system(size: 16)).foregroundStyle(.orange).frame(width: 19)
                 Text("SABnzbd").fontWeight(model.showingSAB ? .semibold : .regular)
                 Spacer()
-                if model.showingSAB, let queue = model.sab.snapshot {
+                if let problem = model.sab.problem {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(problem)
+                } else if let queue = model.sab.snapshot {
                     Text("\(queue.slots.count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }

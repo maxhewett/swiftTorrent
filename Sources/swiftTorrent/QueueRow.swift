@@ -6,6 +6,36 @@ func bytes(_ value: Int64) -> String {
 }
 func rate(_ value: Int64) -> String { bytes(value) + "/s" }
 
+struct SourceMark: View {
+    private let torrent: Bool
+    private let usenet: Bool
+
+    init(_ transfer: Transfer) {
+        torrent = transfer.job == nil
+        usenet = !torrent
+    }
+
+    init(_ series: Series) {
+        torrent = series.hasTorrents
+        usenet = series.hasUsenet
+    }
+
+    var body: some View {
+        let label = torrent && usenet ? "Torrent and Usenet" : usenet ? "Usenet · SABnzbd" : "Torrent · Transmission"
+        HStack(spacing: 3) {
+            if torrent {
+                Image(systemName: "network").foregroundStyle(.blue)
+            }
+            if usenet {
+                Image(systemName: "cloud.fill").foregroundStyle(.orange)
+            }
+        }
+        .font(.system(size: 12, weight: .medium))
+        .fixedSize().help(label)
+        .accessibilityElement(children: .ignore).accessibilityLabel(label)
+    }
+}
+
 extension Transfer {
     var tint: Color {
         if error != 0 { return .orange }
@@ -18,6 +48,7 @@ extension Transfer {
     }
 
     var remaining: String {
+        if let job, status != 0, let value = job.timeleft, value != "0:00:00" { return value }
         guard let eta, eta >= 0, status == 4 else { return "—" }
         if eta < 60 { return "\(eta)s" }
         if eta < 3600 { return "\(eta / 60)m \(eta % 60)s" }
@@ -98,12 +129,12 @@ struct QueueRow: View, Equatable {
                             .foregroundStyle(Color.primary).help(t.name)
                     }
                     HStack(spacing: 5) {
-                        Image(systemName: item.kind == .movie ? "film" : item.kind == .tv ? "tv" : "doc")
+                        SourceMark(t)
                         if !item.detail.isEmpty && columns.width >= 500 {
                             Text(item.detail)
                             Text("·")
                         }
-                        Text(t.sizeWhenDone > 0 ? bytes(t.sizeWhenDone) : "Unknown size").layoutPriority(1)
+                        Text(t.sizeWhenDone > 0 ? bytes(t.sizeWhenDone) : t.job?.size ?? "Unknown size").layoutPriority(1)
                     }.font(.system(size: 12)).foregroundStyle(Color.secondary)
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -172,7 +203,7 @@ struct PlaybackButton: View {
     @State private var hovered = false
 
     var body: some View {
-        let paused = item.transfer.status == 0
+        let paused = item.transfer.individuallyPaused
         let side: CGFloat = onArtwork ? 28 : 24
         Button {
             model.command(paused ? .start : .stop, item: item)
@@ -187,7 +218,7 @@ struct PlaybackButton: View {
                 .scaleEffect(hovered && !reduceMotion ? 1.08 : 1)
                 .animation(reduceMotion ? nil : .settle, value: hovered)
         }.buttonStyle(.plain).onHover { hovered = $0 }
-        .disabled(!model.online)
+        .disabled(!model.canControl(item))
         .help(paused ? "Resume" : "Pause")
         .accessibilityLabel(paused ? "Resume" : "Pause")
     }

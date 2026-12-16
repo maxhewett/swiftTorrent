@@ -12,6 +12,7 @@ import TorrentKit
                 .onOpenURL { model.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     if model.online { model.wake() }
+                    Task { await model.sab.refresh() }
                 }
         }
         .defaultLaunchBehavior(.presented)
@@ -49,6 +50,8 @@ struct QueueView: View {
     }
 
     var body: some View {
+        let sab = model.sab
+        let lookup = model.lookup
         HStack(spacing: 0) {
             Sidebar(model: model, filter: $filter)
             Divider()
@@ -58,6 +61,13 @@ struct QueueView: View {
                 transfers
             }
         }.background(Color(nsColor: .textBackgroundColor)).tint(.ocean)
+        .task(id: sab.connectionID) { await sab.observeQueue() }
+        .task(id: sab.snapshot) { await model.reloadSAB() }
+        .task(id: lookup) { await model.matchQueue(lookup) }
+        .onChange(of: sab.connectionID) { if removal?.transfer.job != nil { removal = nil } }
+        .alert("SABnzbd", isPresented: Binding(get: { sab.actionError != nil }, set: { if !$0 { sab.actionError = nil } })) {
+            Button("OK") { sab.actionError = nil }
+        } message: { Text(sab.actionError ?? "") }
         .onChange(of: model.showingSAB) {
             if model.showingSAB { model.showingFiles = false }
         }
@@ -112,15 +122,26 @@ struct QueueView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
+            if urls.count == 1, let url = urls.first, url.isFileURL, url.pathExtension.lowercased() == "nzb",
+               model.sab.base != nil, !model.sab.busy {
+                model.sab.run(.upload(url))
+                return true
+            }
             let torrents = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "torrent" }
             for url in torrents { model.open(url) }
             return !torrents.isEmpty
         } isTargeted: { dropping = $0 }
         .onChange(of: visible.map(\.id)) { _, ids in
-            if let key = model.selected, !ids.contains(key) {
-                model.selected = nil
-            } else if let series = model.current?.seriesID, entries.contains(where: { $0.id == series }) {
-                expansion.series = series
+            if let key = model.selected, !ids.contains(key) { model.selected = nil }
+        }
+        .onChange(of: entries.map(\.id)) {
+            guard let key = model.selected else { return }
+            for case .series(let show) in entries {
+                if let season = show.seasons.first(where: { $0.items.contains { $0.id == key } }) {
+                    expansion.series = show.id
+                    expansion.collapsed.remove(season.id)
+                    break
+                }
             }
         }
         .onChange(of: model.selected) {
@@ -133,7 +154,9 @@ struct QueueView: View {
             isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
             presenting: removal) { item in
             Button("Remove Transfer", role: .destructive) { model.command(.remove, item: item) }
-        } message: { item in Text(item.title) }
+        } message: { item in
+            Text("\(item.transfer.sourceName) · \(item.transfer.name)")
+        }
     }
 
     private var header: some View {
@@ -175,12 +198,28 @@ struct QueueView: View {
                 .keyboardShortcut("i").labelStyle(.iconOnly).buttonStyle(.plain)
                 .foregroundStyle(inspect && model.selected != nil ? Color.ocean : .secondary)
                 .disabled(model.selected == nil).help("Toggle inspector")
-            Button { model.showingAdd = true } label: {
-                Label("Add Torrent", systemImage: "plus").font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 13).frame(height: 32)
-                    .foregroundStyle(.white).background(Color.ocean.gradient, in: RoundedRectangle(cornerRadius: 9))
-            }.buttonStyle(.plain).disabled(!model.online)
+            if model.sab.base != nil {
+                Menu {
+                    Button("Add Torrent…") { model.showingAdd = true }.disabled(!model.online)
+                    Button("Add NZB…") { model.sab.chooseFile() }.disabled(model.sab.busy)
+                } label: { addLabel("Add", menu: true) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            } else {
+                Button { model.showingAdd = true } label: { addLabel("Add Torrent") }
+                    .buttonStyle(.plain).disabled(!model.online)
+            }
         }.padding(.horizontal, 24).frame(height: 74).background(WindowDragGestureArea())
+    }
+
+    private func addLabel(_ title: String, menu: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "plus")
+            Text(title)
+            if menu { Image(systemName: "chevron.down").font(.caption.bold()) }
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .padding(.horizontal, 13).frame(height: 32)
+        .foregroundStyle(.white).background(Color.ocean.gradient, in: RoundedRectangle(cornerRadius: 9))
     }
 
     private func queue(_ entries: [QueueEntry]) -> some View {
@@ -239,7 +278,7 @@ struct QueueView: View {
                     Cover(key: 0, width: 82)
                 }.padding(.bottom, 22)
                 Text("Your queue is empty").font(.system(size: 23, weight: .bold))
-                Text("Drop a .torrent file here or add a magnet link.").foregroundStyle(.secondary)
+                Text(model.sab.base == nil ? "Drop a .torrent file here or add a magnet link." : "Drop a .torrent or .nzb file here or add a magnet link.").foregroundStyle(.secondary)
                 Button("Add Torrent…") { model.showingAdd = true }
                     .controlSize(.large).buttonStyle(.borderedProminent).padding(.top, 10)
                 Button("Connect Sonarr or Radarr") {

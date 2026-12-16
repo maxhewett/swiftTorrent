@@ -46,7 +46,7 @@ struct SABSetup: View {
                 }
                 Text("Include any URL prefix. Use HTTPS outside a trusted network.").font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("Select SABnzbd under Usenet to view jobs and add NZBs. The queue refreshes while you’re viewing it.")
+                Text("Use SABnzbd in the sidebar for server controls. Jobs also appear in All Transfers.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let message = error ?? sab.problem {
@@ -108,19 +108,12 @@ struct SABView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await sab.refresh() }
-        }
-        .task(id: sab.connectionID) { await sab.observeQueue() }
         .onChange(of: sab.connectionID) { removal = nil; search = "" }
         .confirmationDialog("Remove this job from SABnzbd?",
             isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
             presenting: removal) { job in
             Button("Remove Job", role: .destructive) { sab.run(.remove(job)) }
         } message: { job in Text("\(job.filename)\nDownloaded files will be kept.") }
-        .alert("SABnzbd", isPresented: Binding(get: { sab.actionError != nil }, set: { if !$0 { sab.actionError = nil } })) {
-            Button("OK") { sab.actionError = nil }
-        } message: { Text(sab.actionError ?? "") }
         .overlay {
             if dropping && sab.base != nil {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(Color.ocean, lineWidth: 2)
@@ -232,16 +225,25 @@ struct SABView: View {
                 sab.run(job.paused ? .resume(job) : .pause(job))
             }.labelStyle(.iconOnly).buttonStyle(.plain).help(job.paused ? "Resume job" : "Pause job")
             Menu {
-                Button("Move to Top") { sab.run(.first(job)) }
-                Menu("Priority") {
-                    ForEach(SABClient.Priority.allCases, id: \.self) { level in
-                        Button(String(describing: level).capitalized) { sab.run(.priority(job, level)) }
-                    }
-                }
+                SABJobActions(sab: sab, job: job)
                 Divider()
                 Button("Remove Job…", role: .destructive) { removal = job }
             } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Job actions")
         }.lineLimit(1).frame(height: 72)
+    }
+}
+
+struct SABJobActions: View {
+    let sab: SABModel
+    let job: SABJob
+
+    var body: some View {
+        Button("Move to Top") { sab.run(.first(job)) }
+        Menu("Priority") {
+            ForEach(SABClient.Priority.allCases, id: \.self) { level in
+                Button(String(describing: level).capitalized) { sab.run(.priority(job, level)) }
+            }
+        }
     }
 }

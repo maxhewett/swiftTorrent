@@ -24,7 +24,7 @@ The RPC listener and the separate metadata listener bind to IPv4 loopback. A con
 2. Copy the service’s API key from its **Settings → General → Security** page. Paste it in the secure field and choose **Test & Connect**. Use HTTPS outside loopback. The URL and key are stored together in macOS Keychain after the service identifies itself.
 3. For new grabs, replace any copied scripts with the versions bundled with Beta 3 or later or use the JSON On Grab webhook. These include the service’s own series or movie ID. An older callback with a TVDB or TMDB ID can also resolve a poster from that service’s library.
 
-For a TV or movie transfer without a usable ID, Next checks up to 1,000 queue entries for an exact download hash. It reuses matches after the import leaves the queue. An item already gone from the queue with no saved match may keep the local illustration. The app never searches external image sites or guesses by filename.
+For a TV or movie transfer without a usable ID, Next checks up to 1,000 queue entries for an exact download ID. It reuses matches after the import leaves the queue. An item already gone from the queue with no saved match may keep the local illustration. The app never searches external image sites or guesses by filename.
 
 The app requests the service’s 500-pixel poster on demand. Episodes of the same series share a cache entry. It writes downsampled JPEGs under `~/Library/Caches/swiftTorrent Next/Posters`, with an 8 MiB decoded image cache per service and periodic disk trimming to 64 MiB per server. After seven days, loading the artwork tries a refresh and falls back to the saved image if the server is unavailable. Right-click a transfer and choose **Refresh Poster** to retry sooner.
 
@@ -32,14 +32,22 @@ To change an address or key, open the menu beside **Test** and choose **Edit Con
 
 **Disconnect** removes the connection from Keychain and returns to local illustrations. It leaves cached files on disk. To clear all saved artwork and matches, quit Next and remove only the Posters cache directory above.
 
+## Usenet and the shared queue
+
+Keep SABnzbd configured as a download client in Sonarr or Radarr. In swiftTorrent, connect the same SABnzbd server under **Settings → SABnzbd** and configure **Settings → Posters** as above. No additional download client or script is needed for current queue matches.
+
+Next joins SABnzbd job IDs to the download IDs returned by [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/Sonarr.Api.V3/Queue/QueueController.cs) and [Radarr](https://github.com/Radarr/Radarr/blob/develop/src/Radarr.Api.V3/Queue/QueueController.cs). It requests series and episode details or movie details with the queue page. One cached lookup per service supplies both transfer metadata and poster matches. If the download appears before the metadata, Next retries twice at roughly one-minute intervals while the window is visible. On Grab callbacks take precedence and survive a restart.
+
+Episodes with the same series ID share a poster across both sources. SABnzbd controls run on the connected server. The dedicated SABnzbd view retains server order and whole-queue pause and resume. If multiple jobs are downloading, the sidebar includes their combined speed and the app leaves individual Usenet rates unspecified.
+
 ## Optional On Grab metadata
 
-The download client works without scripts. A grab callback adds title, year, IDs and episode details keyed by torrent hash. Next accepts a callback before or after a torrent appears.
+The download client works without scripts. A grab callback adds title, year, IDs and episode details keyed by torrent hash or SABnzbd job ID. Next accepts a callback before or after the transfer appears.
 
 1. Choose **Show Scripts** in Next. Select the matching `sonarr_swifttorrent_grab.sh` or `radarr_swifttorrent_grab.sh`. Copy it to a stable executable location accessible to the service account if needed.
 2. In the service, choose **Settings → Connect → + → Custom Script**. Enable **On Grab** and choose the script. The scripts require a POSIX shell and curl.
 3. **Test** checks that the script runs. A real grab is required to confirm the metadata match. Select the transfer in Next and check its source, title and IDs.
 
-The scripts POST to `http://127.0.0.1:18180/api/arr/grab`. For a private tunnel set `SWIFTTORRENT_WEBUI_BASE_URL` to the forwarded callback origin, including the port and excluding the path. The scripts do not need an API key. Alternatively use an **On Grab** webhook posting JSON to the same URL. The receiver needs a hexadecimal download ID and a movie or series title.
+The scripts POST to `http://127.0.0.1:18180/api/arr/grab`. For a private tunnel set `SWIFTTORRENT_WEBUI_BASE_URL` to the forwarded callback origin, including the port and excluding the path. The scripts do not need an API key. Alternatively use an **On Grab** webhook posting JSON to the same URL. The receiver needs a torrent hash or a `SABnzbd_nzo_…` job ID and a movie or series title.
 
-If a transfer appears without metadata, check the script event log, the callback port and whether the download ID matches the hash in the inspector. If the service handles completed imports, leave automatic copying off and keep the original download path until import finishes.
+If a transfer appears without metadata, check the script event log, the callback port and whether the download ID matches the hash or SABnzbd job ID in the inspector. If the service handles completed imports, leave automatic copying off and keep the original download path until import finishes.

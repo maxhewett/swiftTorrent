@@ -2,7 +2,7 @@
 set -eu
 
 if [ "${sonarr_eventtype:-}" = "Test" ]; then
-  printf '%s\n' "swiftTorrent Sonarr custom script is installed; On Grab will send the torrent hash and series IDs."
+  printf '%s\n' "swiftTorrent Sonarr custom script is installed; On Grab will send the download ID and series IDs."
   exit 0
 fi
 

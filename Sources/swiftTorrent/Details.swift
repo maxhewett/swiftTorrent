@@ -14,7 +14,8 @@ struct Inspector: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Transfer details").font(.system(size: 12, weight: .semibold))
+                SourceMark(item.transfer)
+                Text(item.transfer.job == nil ? "Torrent" : "Usenet · SABnzbd").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button("Close", systemImage: "xmark", action: close)
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("Hide inspector")
@@ -39,24 +40,28 @@ struct Inspector: View {
                         .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(18)
-            Picker("Inspector", selection: $model.showingFiles) {
-                Text("Overview").tag(false)
-                Text("Files").tag(true)
-            }.labelsHidden().pickerStyle(.segmented).padding(.horizontal, 18)
-                .onChange(of: model.showingFiles) { if model.showingFiles { Task { await model.loadFiles() } } }
-            ScrollView {
-                if model.showingFiles { files } else { overview }
-            }.frame(maxHeight: .infinity)
+            if let job = item.transfer.job {
+                ScrollView { usenet(job) }.frame(maxHeight: .infinity)
+            } else {
+                Picker("Inspector", selection: $model.showingFiles) {
+                    Text("Overview").tag(false)
+                    Text("Files").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).padding(.horizontal, 18)
+                    .onChange(of: model.showingFiles) { if model.showingFiles { Task { await model.loadFiles() } } }
+                ScrollView {
+                    if model.showingFiles { files } else { overview }
+                }.frame(maxHeight: .infinity)
+            }
             Divider()
             HStack {
-                Button(item.transfer.status == 0 ? "Resume" : "Pause",
-                       systemImage: item.transfer.status == 0 ? "play.fill" : "pause.fill") {
-                    model.command(item.transfer.status == 0 ? .start : .stop, item: item)
+                Button(item.transfer.individuallyPaused ? "Resume" : "Pause",
+                       systemImage: item.transfer.individuallyPaused ? "play.fill" : "pause.fill") {
+                    model.command(item.transfer.individuallyPaused ? .start : .stop, item: item)
                 }
                 Spacer()
                 Button("Remove…", systemImage: "trash", action: remove)
                     .buttonStyle(.plain).foregroundStyle(.secondary)
-            }.padding(.horizontal, 18).frame(height: 49)
+            }.padding(.horizontal, 18).frame(height: 49).disabled(!model.canControl(item))
         }
         .background(Color.panel.opacity(0.64))
         .confirmationDialog("Move the entire download to the library? This changes its path in Transmission and may affect *arr imports.", isPresented: $move) {
@@ -70,6 +75,29 @@ struct Inspector: View {
             Spacer(minLength: 4)
             Text(value).fontWeight(.medium)
         }
+    }
+
+    private func usenet(_ job: SABJob) -> some View {
+        let t = item.transfer
+        return VStack(alignment: .leading, spacing: 13) {
+            TransferProgress(transfer: t)
+            if let left = job.remainingBytes, let total = job.totalBytes {
+                stat("Downloaded", "\(bytes(max(0, total - left))) of \(bytes(total))")
+            } else if let size = job.size { stat("Size", size) }
+            if t.remaining != "—" { stat("Time left", t.remaining) }
+            if t.rateDownload > 0 { stat("Download", rate(t.rateDownload)) }
+            Divider()
+            stat("Category", job.cat ?? "Default")
+            stat("Priority", job.priority ?? "Normal")
+            stat("Queue position", String(t.queuePosition + 1))
+            Menu("Job actions") { SABJobActions(sab: model.sab, job: job) }
+                .disabled(!model.canControl(item))
+            if let problem = model.sab.problem { Text(problem).foregroundStyle(.orange) }
+            Button("Show SABnzbd Queue") { model.showingSAB = true }.buttonStyle(.link)
+            Divider()
+            Text(job.filename).textSelection(.enabled)
+            Text(job.id).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
+        }.font(.callout.monospacedDigit()).padding(18)
     }
 
     private var overview: some View {

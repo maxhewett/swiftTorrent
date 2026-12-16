@@ -31,6 +31,8 @@ public struct TransferFilter: Equatable, Sendable {
         matchesCategory(item) && activity.matches(item) &&
             (search.isEmpty || item.title.localizedCaseInsensitiveContains(search) ||
              item.transfer.name.localizedCaseInsensitiveContains(search) ||
-             item.detail.localizedCaseInsensitiveContains(search))
+             item.detail.localizedCaseInsensitiveContains(search) ||
+             item.transfer.sourceName.localizedCaseInsensitiveContains(search) ||
+             item.transfer.job?.cat?.localizedCaseInsensitiveContains(search) == true)
     }
 }

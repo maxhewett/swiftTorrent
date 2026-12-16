@@ -1,15 +1,47 @@
 import Foundation
 
 public struct Transfer: Decodable, Identifiable, Equatable, Sendable {
-    public var id: String { hashString.lowercased() }
-    public let hashString, name, downloadDir, errorString: String
+    // The Transmission decoder can only create torrent identities. SAB actions
+    // keep the original case-sensitive job alongside the common display fields.
+    public enum Source: Decodable, Equatable, Sendable {
+        case torrent(String)
+        case usenet(SABJob, queuePaused: Bool)
+
+        public init(from decoder: Decoder) throws {
+            self = .torrent(try decoder.singleValueContainer().decode(String.self))
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case source = "hashString"
+        case name, downloadDir, errorString, labels, status, peersConnected, queuePosition, bandwidthPriority, error
+        case rateDownload, rateUpload, sizeWhenDone, addedDate, eta, leftUntilDone, percentDone, metadataPercentComplete, uploadRatio
+    }
+
+    public let source: Source
+    public var id: String {
+        switch source {
+        case .torrent(let hash): hash.lowercased()
+        case .usenet(let job, _): job.id.lowercased()
+        }
+    }
+    public var job: SABJob? {
+        if case .usenet(let job, _) = source { return job }
+        return nil
+    }
+    public var individuallyPaused: Bool { job?.paused ?? (status == 0) }
+    public var sourceName: String { job == nil ? "Torrent" : "Usenet" }
+    public let name, downloadDir, errorString: String
     public let labels: [String]
     public let status, peersConnected, queuePosition, bandwidthPriority, error: Int
     public let rateDownload, rateUpload, sizeWhenDone, addedDate: Int64
     public let eta, leftUntilDone: Int64?
     public let percentDone, metadataPercentComplete, uploadRatio: Double
-    public var complete: Bool { metadataPercentComplete == 1 && percentDone == 1 && sizeWhenDone > 0 }
+    public var complete: Bool { job == nil && metadataPercentComplete == 1 && percentDone == 1 && sizeWhenDone > 0 }
     public var state: String {
+        if case .usenet(let job, let queuePaused) = source {
+            return queuePaused && !job.paused ? "Queue paused" : job.status
+        }
         switch status {
         case 0: return "Paused"
         case 1, 2: return "Checking"
@@ -127,7 +159,12 @@ public actor Transmission {
         return try await call("torrent_get", ["fields": Transfer.fields], as: List.self).torrents
     }
 
+    private static func validHash(_ hash: String) -> Bool {
+        [40, 64].contains(hash.utf8.count) && hash.allSatisfy(\.isHexDigit)
+    }
+
     public func files(_ hash: String) async throws -> [PayloadFile] {
+        guard Self.validHash(hash) else { throw Failure("A torrent hash is required.") }
         struct List: Decodable {
             struct Item: Decodable {
                 struct File: Decodable { let name: String; let length, bytesCompleted: Int64 }
@@ -171,6 +208,7 @@ public actor Transmission {
 
     public func perform(_ command: Command, on hashes: [String]) async throws {
         guard !hashes.isEmpty else { return }
+        guard hashes.allSatisfy(Self.validHash) else { throw Failure("A torrent hash is required.") }
         var method = "torrent_set"
         var args: [String: Any] = ["ids": hashes]
         switch command {

@@ -81,7 +81,8 @@ public actor PosterStore {
     private var mapping: [String: Int] = [:]
     private var loadedMapping = false
     private var queueExpires = Date.distantPast
-    private var queueTask: Task<[String: Int], Error>?
+    private var queueTask: Task<QueueMatches, Error>?
+    private var recent = QueueMatches()
     private var lookupTasks: [Int: Task<Int?, Error>] = [:]
     private var artworkTasks: [Int: Task<CGImage?, Never>] = [:]
     private var misses: [PosterRequest.Match: Date] = [:]
@@ -164,11 +165,7 @@ public actor PosterStore {
 
     private func resolve(_ match: PosterRequest.Match) async throws -> Int? {
         if case .local(let id) = match { return id }
-        let file = directory.appendingPathComponent("matches.json")
-        if !loadedMapping {
-            mapping = (try? JSONDecoder().decode([String:Int].self, from: Data(contentsOf: file))) ?? [:]
-            loadedMapping = true
-        }
+        readMapping()
         let key: String
         switch match {
         case .local(let id): return id
@@ -191,39 +188,96 @@ public actor PosterStore {
         case .download(let hash):
             key = hash
             if let id = mapping[key] { return id }
-            if let task = queueTask { return try await task.value[hash] }
-            guard queueExpires <= Date() else { return nil }
-            queueExpires = Date().addingTimeInterval(60)
-            let task = Task { try await self.queueMatches() }
-            queueTask = task
-            defer { queueTask = nil }
-            let matches = try await task.value
-            mapping.merge(matches) { _, new in new }
+            return try await currentQueue().ids[hash]
         }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(mapping).write(to: file, options: .atomic)
+        saveMapping()
         return mapping[key]
     }
 
-    private func queueMatches() async throws -> [String:Int] {
+    private var matchesFile: URL { directory.appendingPathComponent("matches.json") }
+
+    private func readMapping() {
+        guard !loadedMapping else { return }
+        mapping = (try? JSONDecoder().decode([String:Int].self, from: Data(contentsOf: matchesFile))) ?? [:]
+        loadedMapping = true
+    }
+
+    private func saveMapping() {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(mapping).write(to: matchesFile, options: .atomic)
+    }
+
+    private struct QueueMatches: Sendable {
+        var ids: [String: Int] = [:]
+        var metadata: [String: Grab] = [:]
+    }
+
+    /// One paged lookup feeds both visible covers and transfer metadata.
+    public func queueMetadata() async throws -> [String: Grab] {
+        try await currentQueue().metadata
+    }
+
+    private func currentQueue() async throws -> QueueMatches {
+        if let task = queueTask { return try await task.value }
+        guard queueExpires <= Date() else { return recent }
+        queueExpires = Date().addingTimeInterval(60)
+        let task = Task { try await self.queueMatches() }
+        queueTask = task
+        defer { queueTask = nil }
+        recent = try await task.value
+        readMapping()
+        if recent.ids.contains(where: { mapping[$0.key] != $0.value }) {
+            mapping.merge(recent.ids) { _, new in new }
+            saveMapping()
+        }
+        return recent
+    }
+
+    private func queueMatches() async throws -> QueueMatches {
         struct Page: Decodable {
-            struct Record: Decodable { let downloadId: String?; let seriesId, movieId: Int? }
+            struct Media: Decodable {
+                let id, year, tvdbId, tmdbId: Int?
+                let title: String?
+            }
+            struct Episode: Decodable { let seasonNumber, episodeNumber: Int? }
+            struct Record: Decodable {
+                let downloadId: String?
+                let seriesId, movieId, seasonNumber: Int?
+                let series, movie: Media?
+                let episode: Episode?
+            }
             let records: [Record]
             let totalRecords: Int
         }
-        var result: [String:Int] = [:]
+        var result = QueueMatches()
+        var records = [String: [Page.Record]]()
+        let tv = server.service == .sonarr
         for page in 1...10 {
-            let request = server.request("queue", query: [
-                URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "pageSize", value: "100")
-            ])
-            let response = try JSONDecoder().decode(Page.self, from: await fetch(request))
+            var query = [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "pageSize", value: "100"),
+                         URLQueryItem(name: tv ? "includeSeries" : "includeMovie", value: "true")]
+            if tv { query.append(URLQueryItem(name: "includeEpisode", value: "true")) }
+            let response = try JSONDecoder().decode(Page.self, from: await fetch(server.request("queue", query: query)))
             for row in response.records {
-                if let hash = row.downloadId?.lowercased(), [40, 64].contains(hash.count), hash.allSatisfy(\.isHexDigit),
-                   let id = server.service == .sonarr ? row.seriesId : row.movieId, id > 0 {
-                    result[hash] = id
-                }
+                guard let raw = row.downloadId, let key = DownloadID.key(raw) else { continue }
+                records[key, default: []].append(row)
             }
             if response.records.isEmpty || page * 100 >= response.totalRecords { break }
+        }
+        for (key, rows) in records {
+            // A season pack can occur once for every episode in Sonarr.
+            let ids = Set(rows.compactMap { tv ? $0.seriesId ?? $0.series?.id : $0.movieId ?? $0.movie?.id })
+            guard ids.count == 1, let id = ids.first, id > 0 else { continue }
+            result.ids[key] = id
+            guard let media = tv ? rows.first?.series : rows.first?.movie,
+                  let title = media.title, !title.isEmpty else { continue }
+            let seasons = Set(rows.compactMap { $0.episode?.seasonNumber ?? $0.seasonNumber })
+            let episodes = Set(rows.compactMap { $0.episode?.episodeNumber })
+            var external = [String: String]()
+            if let value = media.tvdbId, value > 0 { external["tvdbid"] = String(value) }
+            if let value = media.tmdbId, value > 0 { external["tmdbid"] = String(value) }
+            result.metadata[key] = Grab(key: key, service: server.service, mediaID: id, title: title,
+                year: media.year, season: seasons.count == 1 ? seasons.first : nil,
+                episodes: seasons.count > 1 ? [] : episodes.sorted(), ids: external)
         }
         return result
     }

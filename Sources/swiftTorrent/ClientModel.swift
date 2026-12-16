@@ -14,6 +14,10 @@ final class ClientModel {
     var rpcPort: Int { isolated ? 29091 : 19091 }
     var grabPort: UInt16 { isolated ? 28180 : 18180 }
     private(set) var items: [Item] = []
+    private var torrentItems: [Item] = []
+    private var usenetItems: [Item] = []
+    private var queueMatches: [String: Grab] = [:]
+    @ObservationIgnored private var matchOrigin: Lookup?
     private(set) var samples = [Bandwidth()]
     private var lastSample = ContinuousClock.now - .seconds(2)
     private(set) var connection = "Starting engine…"
@@ -46,6 +50,89 @@ final class ClientModel {
     var current: Item? { items.first { $0.id == selected } }
     var isOrganizing: Bool { selected.map(organizing.contains) ?? false }
 
+    // The presentation layer joins independent snapshots. Only actual torrent
+    // grabs reach automatic file organization in refresh().
+    private func publish() {
+        var combined = torrentItems + usenetItems
+        if !queueMatches.isEmpty {
+            for index in combined.indices where combined[index].grab == nil {
+                let item = combined[index]
+                if let match = queueMatches[item.id] {
+                    if items.indices.contains(index), items[index].transfer == item.transfer, items[index].grab == match {
+                        combined[index] = items[index]
+                    } else {
+                        combined[index] = Item(item.transfer, grab: match)
+                    }
+                }
+            }
+        }
+        if combined != items {
+            items = combined
+            if current == nil { selected = nil }
+        }
+    }
+
+    func reloadSAB() async {
+        guard let snapshot = sab.snapshot else {
+            usenetItems = []
+            publish()
+            return
+        }
+        let next = await library?.usenetItems(snapshot) ?? snapshot.transfers.map { Item($0, grab: nil) }
+        guard !Task.isCancelled, snapshot == sab.snapshot else { return }
+        usenetItems = next
+        publish()
+    }
+
+    struct Lookup: Equatable {
+        let server: UUID
+        let stores: [ObjectIdentifier]
+        let jobs: Set<String>
+    }
+
+    var lookup: Lookup {
+        Lookup(server: sab.connectionID,
+               stores: MediaService.allCases.compactMap { artwork.connections[$0].map { ObjectIdentifier($0.store) } },
+               jobs: Set(usenetItems.lazy.filter { $0.grab == nil }.map(\.id))
+                   .union(torrentItems.lazy.filter { $0.grab == nil && $0.kind != .other }.map(\.id)))
+    }
+
+    func matchQueue(_ request: Lookup) async {
+        guard !Task.isCancelled else { return }
+        if matchOrigin?.stores != request.stores || matchOrigin?.server != request.server {
+            queueMatches = [:]
+            publish()
+        }
+        matchOrigin = request
+        queueMatches = queueMatches.filter { request.jobs.contains($0.key) }
+        guard !request.jobs.isEmpty, !request.stores.isEmpty else { return }
+        // Queue records can arrive later than SAB's first update. Coalesce all
+        // unmatched jobs into the same cached reads used by the poster pipeline.
+        for attempt in 0...2 {
+            guard !Task.isCancelled, queueMatches.count < request.jobs.count else { return }
+            if NSApp.occlusionState.contains(.visible) || attempt == 0 {
+                let sonarr = artwork.connections[.sonarr]?.store
+                let radarr = artwork.connections[.radarr]?.store
+                async let shows = try? sonarr?.queueMetadata()
+                async let films = try? radarr?.queueMetadata()
+                let records = await (shows ?? [:]).merging(films ?? [:]) { existing, _ in existing }
+                guard !Task.isCancelled, lookup == request else { return }
+                let matches = records.filter { request.jobs.contains($0.key) }
+                if matches.contains(where: { queueMatches[$0.key] != $0.value }) {
+                    queueMatches.merge(matches) { _, new in new }
+                    publish()
+                }
+            }
+            guard attempt < 2, queueMatches.count < request.jobs.count else { return }
+            do { try await Task.sleep(for: .seconds(61)) } catch { return }
+        }
+    }
+
+    func canControl(_ item: Item) -> Bool {
+        guard let job = item.transfer.job else { return online }
+        return sab.canControl(job)
+    }
+
     func launch() async {
         guard engine == nil, !shuttingDown else { return }
         do {
@@ -66,6 +153,7 @@ final class ClientModel {
             engine = daemon
             let storage = try Library(root: root)
             library = storage
+            if sab.snapshot != nil { await reloadSAB() }
             let info = try await daemon.start()
             guard !shuttingDown else { await daemon.stop(); return }
             downloadPath = info.downloadDir
@@ -97,7 +185,8 @@ final class ClientModel {
                     Task { @MainActor in self?.error = "Grab callback unavailable. " + detail }
                 }, receive: { [weak self] grab in
                     try await storage.record(grab)
-                    await self?.refresh()
+                    if grab.hash.hasPrefix("sabnzbd_nzo_") { await self?.reloadSAB() }
+                    else { await self?.refresh() }
                 })
             } catch { self.error = "Grab callback unavailable. " + error.localizedDescription }
             await refresh()
@@ -128,7 +217,7 @@ final class ClientModel {
             // Reuse the queue snapshot. Rapid actions do not advance the graph.
             if lastSample.duration(to: .now) >= .seconds(1) {
                 lastSample = .now
-                let rates = transfers.reduce(into: Bandwidth()) { total, transfer in
+                let rates = transfers.reduce(into: Bandwidth(down: sab.problem == nil ? sab.snapshot?.bytesPerSecond ?? 0 : 0)) { total, transfer in
                     total.down += transfer.rateDownload
                     total.up += transfer.rateUpload
                 }
@@ -137,9 +226,9 @@ final class ClientModel {
                 }
             }
             let incoming = await library.items(transfers)
-            if incoming != items {
-                items = incoming
-                if current == nil { selected = nil }
+            if incoming != torrentItems {
+                torrentItems = incoming
+                publish()
             }
             if !online { online = true; message = nil }
             if showingFiles { await loadFiles() }
@@ -161,10 +250,11 @@ final class ClientModel {
         guard !shuttingDown else { return }
         let visible = NSApp.occlusionState.contains(.visible)
         if isolated {
-            let line = "Profile refresh: \(items.count) rows, visible=\(visible), online=\(online)\n"
+            let matched = items.count { $0.transfer.job != nil && $0.grab != nil }
+            let line = "Profile refresh: \(items.count) rows, visible=\(visible), online=\(online), SAB matches=\(matched)\n"
             FileHandle.standardError.write(Data(line.utf8))
         }
-        let seconds = pending ? 0 : !online ? 10 : !visible ? 12 : items.contains { $0.transfer.active } ? 2 : 6
+        let seconds = pending ? 0 : !online ? 10 : !visible ? 12 : torrentItems.contains { $0.transfer.active } ? 2 : 6
         pending = false
         timer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
@@ -176,7 +266,7 @@ final class ClientModel {
     func wake() { Task { await refresh() } }
 
     func loadFiles() async {
-        guard let id = selected, let api = engine?.rpc else { return }
+        guard let item = current, item.transfer.job == nil, let id = selected, let api = engine?.rpc else { return }
         do {
             let next = try await api.files(id)
             if id == selected && next != files { files = next }
@@ -199,6 +289,17 @@ final class ClientModel {
     }
 
     func command(_ action: Command, item: Item) {
+        if let job = item.transfer.job {
+            guard sab.canControl(job) else { return }
+            switch action {
+            case .start: sab.run(.resume(job))
+            case .stop: sab.run(.pause(job))
+            case .remove: sab.run(.remove(job))
+            case .boost(let high): sab.run(.priority(job, high ? .high : .normal))
+            default: break
+            }
+            return
+        }
         run { try await $0.perform(action, on: [item.id]) }
     }
 
@@ -251,7 +352,7 @@ final class ClientModel {
 
     func organize(_ item: Item, move: Bool) {
         let folder = destination(item)
-        guard let library, let api = engine?.rpc, !folder.isEmpty, item.transfer.complete,
+        guard item.transfer.job == nil, let library, let api = engine?.rpc, !folder.isEmpty, item.transfer.complete,
               organizing.insert(item.id).inserted else { return }
         let root = URL(fileURLWithPath: folder)
         Task {

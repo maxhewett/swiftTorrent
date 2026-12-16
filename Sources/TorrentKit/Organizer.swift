@@ -40,6 +40,10 @@ public actor Library {
         return lastItems
     }
 
+    public func usenetItems(_ queue: SABQueue) -> [Item] {
+        queue.transfers.map { Item($0, grab: index.grabs[$0.id]) }
+    }
+
     public func isOrganized(_ hash: String) -> Bool { index.receipts[hash] != nil }
 
     public static func destination(for item: Item, root: URL) throws -> URL {
