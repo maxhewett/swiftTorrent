@@ -174,6 +174,36 @@ def profile(app, root, seed):
     page = web.getresponse()
     assert page.status == 200 and b"<html" in page.read().lower()
     web.close()
+
+    keyfile = root / "dashboard.key"
+    assert keyfile.stat().st_mode & 0o777 == 0o600
+    dashboard_key = keyfile.read_text()
+
+    def dashboard(path, action=None, authenticated=True, expected=200, etag=None):
+        client = http.client.HTTPConnection("127.0.0.1", 28181, timeout=8)
+        fields = {"Content-Type": "application/json"}
+        if etag:
+            fields["If-None-Match"] = etag
+        if authenticated:
+            fields["Authorization"] = "Bearer " + dashboard_key
+        try:
+            client.request("GET" if action is None else "POST", path,
+                           None if action is None else json.dumps(action), fields)
+            response = client.getresponse()
+            data = response.read()
+            dashboard.tag = response.getheader("ETag")
+            assert response.status == expected, (path, response.status)
+            assert dashboard_key.encode() not in data and password.encode() not in data
+            return data
+        finally:
+            client.close()
+
+    assert b"swiftTorrent" in dashboard("/", authenticated=False)
+    assert b"api/state" in dashboard("/app.js", authenticated=False)
+    dashboard("/api/state", authenticated=False, expected=401)
+    dashboard("/dashboard.key", expected=404)
+    dashboard("/transmission/rpc", {}, expected=404)
+    dashboard("/api/action", {"action": "pauseQueue", "server": "stale"}, expected=400)
     count = seed.count
     for index in range(count):
         key = hashlib.sha1(f"fixture-{index}".encode()).hexdigest()
@@ -181,8 +211,11 @@ def profile(app, root, seed):
         title = f"Example.{index}"
         if index % 2 == 0:
             title = f"Example.{index % 6}.S{index // 60 + 1:02d}E{index // 6 % 10 + 1:02d}"
-        rpc("torrent_add", filename=f"magnet:?xt=urn:btih:{key}&dn={title}", paused=True,
-            labels=["tv" if index % 2 == 0 else "movie"])
+        magnet = f"magnet:?xt=urn:btih:{key}&dn={title}"
+        if index == 0:
+            dashboard("/api/action", dict(action="magnet", value=magnet, paused=True, category="tv"))
+        else:
+            rpc("torrent_add", filename=magnet, paused=True, labels=["tv" if index % 2 == 0 else "movie"])
     print(f"Additional paused magnets: {count}", flush=True)
     # One private file with known SHA-1 piece hashes and no trackers.
     url = f"http://127.0.0.1:{seed.server_port}/test.mkv".encode()
@@ -191,7 +224,7 @@ def profile(app, root, seed):
             + pieces + b"7:privatei1ee")
     torrent = b"d4:info" + info + f"8:url-list{len(url)}:".encode() + url + b"e"
     rpc("session_set", speed_limit_down_enabled=True, speed_limit_down=3072)
-    rpc("torrent_add", metainfo=base64.b64encode(torrent).decode(), paused=True)
+    dashboard("/api/action", dict(action="torrent", value=base64.b64encode(torrent).decode(), paused=True))
     subprocess.run([str(APP / "Resources/ArrScripts/sonarr_swifttorrent_grab.sh")], check=True,
                    env=dict(os.environ, sonarr_download_id=hashlib.sha1(info).hexdigest(), sonarr_series_title="Offline Sample", sonarr_series_id="1",
                             sonarr_release_seasonnumber="2", sonarr_release_episodenumbers="1",
@@ -212,7 +245,20 @@ def profile(app, root, seed):
     if seed.usenet:
         assert seed.sab_reads > 0, "The mixed queue never requested SABnzbd jobs"
     measure("Paused", pids, 8)
-    rpc("torrent_start", ids=[hashlib.sha1(info).hexdigest()])
+    queue = json.loads(dashboard("/api/state"))
+    assert dashboard.tag
+    assert not dashboard("/api/state", etag=dashboard.tag, expected=304)
+    assert queue["online"] and queue["sab"] == bool(seed.sab_reads)
+    assert sum(row["usenet"] for row in queue["rows"]) == (2 if seed.sab_reads else 0)
+    target = hashlib.sha1(info).hexdigest()
+    row = next(row for row in queue["rows"] if row["id"] == target)
+    assert row["paused"]
+    if seed.art_hits:
+        assert dashboard("/api/poster/" + target).startswith(b"\xff\xd8")
+    dashboard("/api/action", dict(action="boost", id=target))
+    dashboard("/api/action", dict(action="normal", id=target))
+    dashboard("/api/action", dict(action="resume", id=target))
+    print("Verified bundled dashboard, access controls, queue and transfer actions", flush=True)
     def progress():
         return rpc("torrent_get", ids=[hashlib.sha1(info).hexdigest()], fields=["percent_done", "rate_download", "error_string"])["torrents"][0]
     for _ in range(25):
@@ -258,7 +304,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.usenet and not args.posters:
         parser.error("--usenet requires --posters")
-    for port in [28180, 29091]:
+    for port in [28180, 28181, 29091]:
         with socket.socket() as check:
             if check.connect_ex(("127.0.0.1", port)) == 0:
                 raise RuntimeError("The isolated profiling ports are busy.")

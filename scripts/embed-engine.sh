@@ -7,6 +7,7 @@ fi
 contents="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"
 ditto .build/engine "$contents"
 resources="$contents/Resources"
+ditto "$SRCROOT/WebUI" "$resources/Dashboard"
 cp LICENSE "$resources/Licenses/swiftTorrent"
 mkdir -p "$resources/ArrScripts"
 cp scripts/*_swifttorrent_grab.sh "$resources/ArrScripts/"

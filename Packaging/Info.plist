@@ -8,6 +8,7 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Connect to your media services and share the transfer dashboard with devices on your home network when enabled.</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>SUEnableAutomaticChecks</key><true/>
     <key>SUFeedURL</key><string>$(SUFeedURL)</string>

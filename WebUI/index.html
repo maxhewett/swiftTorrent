@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a111e">
+  <title>Transfers · swiftTorrent</title>
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main id="login">
+    <form id="connect">
+      <img class="mark" alt="" src="icon.png">
+      <h1>swiftTorrent</h1>
+      <p>On your Mac, open Settings → Web UI and choose Copy Key.</p>
+      <label>Access key<input type="password" name="key" autocomplete="current-password" required placeholder="Paste your access key"></label>
+      <label class="check"><input type="checkbox" name="remember"> Remember this browser</label>
+      <button class="primary">Connect</button>
+      <p role="alert" id="loginError"></p>
+    </form>
+  </main>
+  <div id="workspace" hidden>
+    <header>
+      <div id="bursts" aria-hidden="true"></div>
+      <div class="wrap">
+        <div class="topbar">
+          <div class="brand"><img class="mark" src="icon.png" alt="">swiftTorrent</div>
+          <span id="connection" role="status">Connecting</span>
+          <label class="search"><i data-icon="search"></i><input type="search" id="search" aria-label="Search transfers" placeholder="Search transfers" autocomplete="off"><kbd>/</kbd></label>
+          <button class="primary" id="new"><i data-icon="plus"></i>Add<span> transfer</span></button>
+          <button class="icon" id="options" aria-label="Web UI settings" title="Web UI settings"><i data-icon="settings"></i></button>
+        </div>
+        <div class="traffic">
+          <div class="rate download"><span><i data-icon="down"></i>Download</span><strong id="down">–</strong></div>
+          <div class="rate upload"><span><i data-icon="up"></i>Upload</span><strong id="up">–</strong></div>
+          <div id="history">
+            <svg class="chart" viewBox="0 0 330 64" preserveAspectRatio="none" role="img" aria-label="Recent download and upload speeds">
+            <defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+            <path d="M0 16H330 M0 32H330 M0 48H330 M0 64H330" stroke="currentColor" opacity=".1" vector-effect="non-scaling-stroke"/>
+            <path id="area" fill="url(#fill)"/><path id="in" class="curve"/><path id="out" class="curve"/>
+            </svg>
+            <span class="point" id="incoming"></span><span class="point" id="outgoing"></span>
+            <input type="range" id="scrub" aria-label="Inspect recent transfer speeds" min="0" max="29" value="29">
+            <span id="cursor" hidden></span><output id="sample" for="scrub" hidden></output>
+          </div>
+        </div>
+      </div>
+    </header>
+    <main class="wrap" id="main">
+      <div class="heading">
+        <h1>Transfers</h1><span id="count"></span>
+        <div class="tools">
+          <button id="filters"><i data-icon="filter"></i><span>Filter</span></button>
+          <label class="sort"><i data-icon="sort"></i><span id="order">Activity</span><select id="sort" aria-label="Sort transfers">
+            <option value="activity">Activity</option><option value="newest">Newest</option><option value="name">Name</option>
+            <option value="speed">Speed</option><option value="progress">Progress</option><option value="size">Size</option>
+          </select></label>
+          <div id="views" role="group" aria-label="View">
+            <button class="icon" id="grid" aria-label="Gallery view" title="Gallery"><i data-icon="grid"></i></button>
+            <button class="icon" id="list" aria-label="List view" title="List"><i data-icon="list"></i></button>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="Transfer status" id="tabs"></nav>
+      <div id="warnings" role="status"></div>
+      <div id="selection" hidden><span></span><button id="clear">Clear filters</button></div>
+      <section id="queue" aria-label="Transfers"></section>
+      <div id="empty" hidden><i data-icon="tray"></i><h2></h2><p></p><button class="primary"></button></div>
+    </main>
+  </div>
+  <dialog id="settings">
+    <div class="bar"><h2>Web UI</h2><button class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+    <label class="check"><input type="checkbox" id="reduce"> Reduce motion</label>
+    <label class="check"><input type="checkbox" id="compact"> Compact header</label>
+    <button id="sabQueue" hidden></button>
+    <div class="actions"><button id="logout">Sign out</button><button class="primary close">Done</button></div>
+  </dialog>
+  <dialog id="filterPanel">
+    <form id="filterForm">
+      <div class="bar"><h2>Filter transfers</h2><button type="button" class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+      <label>Source<select name="source"><option value="">All sources</option><option>Torrent</option><option>Usenet</option></select></label>
+      <label>Category<select name="kind"><option value="">All categories</option><option value="movie">Movies</option><option value="tv">TV shows</option><option value="other">Other</option></select></label>
+      <div class="actions"><button type="reset">Reset</button><button class="primary">Apply filters</button></div>
+    </form>
+  </dialog>
+  <dialog id="add">
+    <form id="addForm">
+      <div class="bar"><h2>Add transfer</h2><button class="icon close" type="button" aria-label="Close"><i data-icon="close"></i></button></div>
+      <label>Magnet link<input name="magnet" type="text" placeholder="magnet:?xt=urn:btih:…" autocomplete="off"></label>
+      <label class="drop"><i data-icon="tray"></i><span id="fileLabel"></span><input name="file" type="file"></label>
+      <label>Category<select name="category"><option value="">Automatic</option><option value="movie">Movies</option><option value="tv">TV shows</option><option value="other">Other</option></select></label>
+      <label class="check"><input type="checkbox" name="paused"> Add paused</label>
+      <p id="fileInfo"></p>
+      <div class="actions"><button type="button" class="close">Cancel</button><button class="primary">Add transfer</button></div>
+    </form>
+  </dialog>
+  <dialog id="detail" aria-label="Transfer details"><button class="icon close" aria-label="Close"><i data-icon="close"></i></button><div id="info"></div></dialog>
+  <dialog id="confirm"><h2></h2><p></p><div class="actions"><button class="close">Cancel</button><button id="proceed"></button></div></dialog>
+  <div id="toast" role="status" popover="manual"></div>
+  <div id="dropZone" hidden>Drop to add a transfer</div>
+  <noscript>Enable JavaScript to manage transfers.</noscript>
+</body>
+</html>

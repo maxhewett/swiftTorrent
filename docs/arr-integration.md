@@ -14,9 +14,9 @@ Launch swiftTorrent and open **Settings → Download Client**. In Sonarr or Rada
 | Password | Use the copy button beside **Password** in swiftTorrent |
 | Category | `tv` for Sonarr and `movies` for Radarr |
 
-Use **Test** before saving. The RPC endpoint is `/transmission/rpc`. **Open Web UI** in swiftTorrent opens the bundled [Transmission web client](http://127.0.0.1:19091/transmission/web/) with the same credentials. Keep swiftTorrent running while the services need access.
+Use **Test** before saving. The RPC endpoint is `/transmission/rpc`. **Open Transmission Web UI** under **Settings → Download Client** opens the bundled [Transmission web client](http://127.0.0.1:19091/transmission/web/) with the same credentials. Keep swiftTorrent running while the services need access.
 
-Upgrades from 0.35 also listen locally on the previous Web UI port (normally 8080) for POST requests to `/transmission/rpc` and `/api/arr/grab`. The compatibility RPC endpoint honors your previous login, including an empty login if you had none. Use `127.0.0.1` or `localhost`. If the old port was 19091, the private engine moves to 19092. The old browser UI and LAN binding are no longer provided.
+Upgrades from 0.35 also listen locally on the previous Web UI port (normally 8080) for POST requests to `/transmission/rpc` and `/api/arr/grab`. The compatibility RPC endpoint honors your previous login, including an empty login if you had none. Use `127.0.0.1` or `localhost`. If the old port was 19091, the private engine moves to 19092. The [swiftTorrent dashboard](../README.md#web-ui) uses a separate port and access key. Enable home network access in **Settings → Web UI**. RPC and grab endpoints remain local.
 
 The RPC listener and the separate metadata listener bind to IPv4 loopback. A container or another host has its own loopback address. In that setup, arrange a private tunnel to the Mac and configure remote path mappings if the service sees a different filesystem path. Keep the metadata listener private because it accepts local callbacks without a password.
 

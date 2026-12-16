@@ -9,6 +9,20 @@ A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and late
 3. Use **Add Torrent** (⌘N) for magnets and files, or drop a torrent file onto the queue to start it immediately. Under **Filter by type**, click Movies, TV Shows or Other. Click again to clear it. Combine this with an activity or search with ⌘F. Activity counts reflect the selected type. Use the × beside the category in the queue heading to clear it without resetting search or activity. Select a transfer to inspect its progress, priority, category or wanted files. Toggle the inspector with ⌘I. Removing a transfer from the Mac app keeps the files.
 4. Follow the [Sonarr and Radarr setup guide](docs/arr-integration.md) for the native Transmission connection and optional On Grab metadata.
 
+## Web UI
+
+On this Mac choose **Window → Open Web UI**. The app opens a signed-in browser tab. The dashboard listens only on this Mac by default, normally at `http://127.0.0.1:18181/`. If an earlier client uses that port, the dashboard uses 18182.
+
+To use a phone or another computer on your home network, keep swiftTorrent running on the Mac.
+
+1. Open **Settings → Web UI**. Under **Share on**, select this Mac’s private IPv4 address for your home network.
+2. On the other device, open the displayed HTTP address, including its port. Select **Copy Key** on the Mac and paste the key into the browser. Only select **Remember this browser** on a trusted device. This stores the key in that browser’s local storage.
+3. To stop sharing, set **Share on** to **Off**. Use **Reset Key** to revoke every browser’s access. If the Mac’s address changes, refresh the addresses and select the new one.
+
+Use only on a trusted network. HTTP transmits the access key and queue data without encryption. Anyone with the key and network access can manage your downloads. Never forward the port to the internet. The browser does not need your Transmission password or media server API keys.
+
+Choose gallery or list, select a show to see its seasons and episodes, or filter by source or category. Drag across the graph to inspect recent samples. Use **Add transfer** for a magnet or a single torrent file, or an NZB when SABnzbd is connected. The file limit is 8 MiB. Removing a job keeps the downloaded files. Web settings include compact mode, reduced motion and controls for the entire SABnzbd queue.
+
 ## Upgrading from 0.35
 
 Keep your download drives connected and quit any earlier beta before opening the update. swiftTorrent keeps its original bundle identifier and uses `~/Library/Application Support/swiftTorrent`. An existing beta engine directory is reused in place. The engine stops when you quit.
@@ -75,7 +89,7 @@ The Xcode archive build writes an ad hoc signed app and ZIP under `release-artif
 
 ShipHook uses `swiftTorrent.xcodeproj` and the shared `swiftTorrent` scheme. Archive the Release configuration with Developer ID, notarize and publish through ShipHook using the existing Sparkle signing key. The archive phase embeds and signs Transmission. Keep the build number increasing and place optional HTML notes under `docs/release-notes/<version>.html`. ShipHook manages the stable and beta appcasts. A local build does not publish an update.
 
-The tests use a local daemon with generated fixtures, including restart and paused state. Profiling uses separate loopback ports 29091 and 28180. Set the same ARTIFACT_DIR environment variable for the build and profiler to use a different output folder. The profiler starts the packaged app with a temporary library, checks both grab scripts, the web UI and legacy RPC, then verifies a 64 MiB private download from a loopback web seed alongside 100 paused magnets. It checks the organized season copy, intact original and saved receipt. It reports process CPU time as a percentage of one core and sums resident memory, which can count shared pages twice. It does not simulate a busy public swarm or a live *arr import.
+The tests use a local daemon with generated fixtures, including restart and paused state. Profiling uses separate loopback ports 29091, 28180 and 28181. Set the same ARTIFACT_DIR environment variable for the build and profiler to use a different output folder. The profiler starts the packaged app with a temporary library, checks both grab scripts, dashboard authentication, transfer controls, the Transmission web client and legacy RPC, then verifies a 64 MiB private download from a loopback web seed alongside 100 paused magnets. It checks the organized season copy, intact original and saved receipt. It reports process CPU time as a percentage of one core and sums resident memory, which can count shared pages twice. It does not simulate a busy public swarm or a live *arr import.
 
 
 To profile gallery mode, run `python3 scripts/profile.py 100 --posters /path/to/jpeg-folder` with a folder of sample `.jpg` files. A temporary loopback server emulates both services, maps 100 transfers including multi-season series to six shared covers and checks for duplicate poster fetches. The profiler uses a temporary cache and skips user Keychain access. Add `--usenet` to include two mock SABnzbd jobs matched by Sonarr and Radarr in the same gallery.

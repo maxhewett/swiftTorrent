@@ -33,6 +33,9 @@ import TorrentKit
                 }.pickerStyle(.menu)
             }
             #endif
+            CommandGroup(after: .windowArrangement) {
+                Button("Open Web UI") { model.web.open() }.disabled(!model.web.ready)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Add Torrent…") { model.showingAdd = true }.keyboardShortcut("n")
                 if model.sab.base != nil {

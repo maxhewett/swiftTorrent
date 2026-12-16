@@ -163,6 +163,15 @@ public actor PosterStore {
         return result
     }
 
+    public func webPoster(_ request: PosterRequest) async -> Data? {
+        guard let image = await poster(for: request), let id = try? await resolve(request.match) else { return nil }
+        if let data = try? Data(contentsOf: directory.appendingPathComponent("\(id).jpg")) { return data }
+        let data = NSMutableData()
+        guard let out = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+        return CGImageDestinationFinalize(out) ? data as Data : nil
+    }
+
     private func resolve(_ match: PosterRequest.Match) async throws -> Int? {
         if case .local(let id) = match { return id }
         readMapping()

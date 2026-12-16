@@ -38,7 +38,7 @@ struct TransferSettings: Equatable {
 
 struct Preferences: View {
     enum Page: String, CaseIterable {
-        case transfers = "Transfers", folders = "Folders", clients = "Download Client", artwork = "Posters", sab = "SABnzbd"
+        case transfers = "Transfers", folders = "Folders", clients = "Download Client", artwork = "Posters", sab = "SABnzbd", web = "Web UI"
 
         var icon: String {
             switch self {
@@ -46,6 +46,7 @@ struct Preferences: View {
             case .folders: "folder.fill"
             case .clients: "point.3.connected.trianglepath.dotted"
             case .artwork: "photo.stack.fill"
+            case .web: "globe"
             case .sab: "arrow.down.square.fill"
             }
         }
@@ -56,6 +57,7 @@ struct Preferences: View {
             case .folders: .cyan
             case .clients: .teal
             case .artwork: .indigo
+            case .web: .indigo
             case .sab: .orange
             }
         }
@@ -96,6 +98,7 @@ struct Preferences: View {
                 groupTitle("General")
                 pageLink(.transfers)
                 pageLink(.folders)
+                pageLink(.web)
                 groupTitle("Integrations").padding(.top, 16)
                 pageLink(.clients)
                 pageLink(.artwork)
@@ -121,6 +124,7 @@ struct Preferences: View {
                         case .folders: folders
                         case .clients: ClientSetup(model: model)
                         case .artwork: PosterSetup(artwork: model.artwork)
+                        case .web: WebSetup(web: model.web)
                         case .sab: SABSetup(sab: model.sab)
                         }
                     }

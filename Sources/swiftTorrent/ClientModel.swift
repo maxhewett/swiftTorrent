@@ -11,6 +11,28 @@ final class ClientModel {
     private let isolated = CommandLine.arguments.contains("--isolated")
     let artwork = Artwork()
     let sab = SABModel()
+    let web = WebDashboard()
+    @ObservationIgnored private var lastBrowserRead = ContinuousClock.now - .seconds(60)
+    @ObservationIgnored private var browserRefresh: Task<Void, Never>?
+
+    func webActivity() {
+        let first = lastBrowserRead.duration(to: .now) > .seconds(15)
+        lastBrowserRead = .now
+        if first && !NSApp.occlusionState.contains(.visible) { wake() }
+        // A closed queue window stops its SwiftUI tasks. Use the same SAB snapshot
+        // for all browsers and keep a slow server out of the dashboard response.
+        guard browserRefresh == nil, sab.needsRefresh else { return }
+        browserRefresh = Task { [weak self] in
+            guard let self else { return }
+            defer { self.browserRefresh = nil }
+            await sab.restore()
+            guard sab.base != nil, sab.needsRefresh, !Task.isCancelled else { return }
+            let previous = sab.snapshot
+            await sab.refresh()
+            if previous != sab.snapshot { await reloadSAB() }
+        }
+    }
+
     var preferences = Preferences.Page.transfers
     var rpcPort: Int { isolated ? 29091 : legacyPort == 19091 ? 19092 : 19091 }
     private(set) var legacyPort: UInt16?
@@ -35,7 +57,7 @@ final class ClientModel {
     private var deferredFiles: [URL] = []
     private var pending = false
     private var shuttingDown = false
-    private var commandsInFlight = 0
+    var commandsInFlight = 0
     private var attempted = Set<String>()
     private var organized = Set<String>()
     private var mediaWorker: Task<Void, Never>?
@@ -77,6 +99,7 @@ final class ClientModel {
             }
         }
         if combined != items {
+            web.snapshot = nil
             items = combined
             if current == nil { selected = nil }
             if autoCopy && online { scheduleImports() }
@@ -121,7 +144,7 @@ final class ClientModel {
         // unmatched jobs into the same cached reads used by the poster pipeline.
         for attempt in 0...2 {
             guard !Task.isCancelled, queueMatches.count < request.jobs.count else { return }
-            if NSApp.occlusionState.contains(.visible) || attempt == 0 {
+            if NSApp.occlusionState.contains(.visible) || attempt == 0 || lastBrowserRead.duration(to: .now) < .seconds(15) {
                 let sonarr = artwork.connections[.sonarr]?.store
                 let radarr = artwork.connections[.radarr]?.store
                 async let shows = try? sonarr?.queueMetadata()
@@ -220,6 +243,10 @@ final class ClientModel {
                 profileWindow?.makeKeyAndOrderFront(nil)
                 NSApp.activate()
             }
+            web.start(directory: root, isolated: isolated, legacyPort: legacyPort) { [weak self] path, data in
+                guard let self, await !self.shuttingDown else { throw Failure("swiftTorrent is closing.") }
+                return try await self.webRequest(path, data)
+            }
             for file in deferredFiles { open(file) }
             deferredFiles.removeAll()
             do {
@@ -254,6 +281,8 @@ final class ClientModel {
         timer?.cancel()
         server?.stop()
         oldServer?.stop()
+        web.stop()
+        browserRefresh?.cancel()
         mediaWorker?.cancel()
         for _ in 0..<80 where commandsInFlight > 0 {
             try? await Task.sleep(for: .milliseconds(50))
@@ -313,7 +342,8 @@ final class ClientModel {
             let line = "Profile refresh: \(items.count) rows, visible=\(visible), online=\(online), SAB matches=\(matched)\n"
             FileHandle.standardError.write(Data(line.utf8))
         }
-        let seconds = pending ? 0 : !online ? 10 : !visible ? 12 : torrentItems.contains { $0.transfer.active } ? 2 : 6
+        let browser = lastBrowserRead.duration(to: .now) < .seconds(15)
+        let seconds = pending ? 0 : !online ? 10 : !visible && !browser ? 12 : torrentItems.contains { $0.transfer.active } ? 2 : 6
         pending = false
         timer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }

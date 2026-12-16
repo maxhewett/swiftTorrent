@@ -75,8 +75,17 @@ final class SABModel {
         }
     }
 
+    @ObservationIgnored private var lastRefresh = ContinuousClock.now - .seconds(60)
+    var needsRefresh: Bool {
+        guard restored else { return true }
+        guard client != nil, !busy, !refreshing else { return false }
+        let interval = problem != nil || snapshot?.paused == true || snapshot?.slots.isEmpty == true ? 15 : 5
+        return lastRefresh.duration(to: .now) >= .seconds(interval)
+    }
+
     func refresh() async {
         guard let client, !busy, !refreshing else { return }
+        lastRefresh = .now
         let current = revision
         refreshing = true
         defer { if current == revision { refreshing = false } }
@@ -95,17 +104,23 @@ final class SABModel {
     }
 
     func run(_ action: SABClient.Action) {
-        guard let client, !busy else { return }
-        // A read started before this command must never replace its result.
+        Task {
+            do { try await perform(action) }
+            catch { actionError = error.localizedDescription }
+        }
+    }
+
+    func perform(_ action: SABClient.Action) async throws {
+        guard let client, !busy else { throw Failure("SABnzbd is busy or disconnected.") }
         busy = true
         revision += 1
         refreshing = false
-        Task {
-            do { try await client.perform(action) }
-            catch { actionError = error.localizedDescription }
-            busy = false
-            await refresh()
-        }
+        let result: Result<Void, Error>
+        do { try await client.perform(action); result = .success(()) }
+        catch { result = .failure(error) }
+        busy = false
+        await refresh()
+        try result.get()
     }
 
     func chooseFile() {
