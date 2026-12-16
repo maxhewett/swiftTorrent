@@ -60,7 +60,6 @@ struct Sidebar: View {
     @Binding var filter: TransferFilter
     @MotionPreference private var reduceMotion
     @Namespace private var highlight
-    @AppStorage("showTransferTypes") private var showTypes = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -75,20 +74,21 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 AppMark(size: 36)
-                Text("swiftTorrent").font(.system(size: 18, weight: .bold, design: .rounded))
+                Text("swiftTorrent").font(.system(size: 18, weight: .bold))
                 Spacer()
             }.padding(.leading, 14).padding(.top, 32).frame(height: 74)
                 .background(WindowDragGestureArea())
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    section("Transfers")
-                    ForEach(QueueActivity.allCases, id: \.self) { entry in link(entry) }
-                    categories.padding(.top, height > 580 ? 12 : 3)
-                }.padding(.horizontal, 10).padding(.vertical, height > 580 ? 16 : 5)
+                    link(nil)
+                    ForEach([LibraryKind.tv, .movie, .other], id: \.self) { kind in
+                        link(kind).padding(.leading, 14)
+                    }
+                    Divider().padding(.vertical, 16).padding(.horizontal, 11)
+                    link(nil, organise: true)
+                }.padding(.horizontal, 10).padding(.vertical, 18)
             }
-            if height >= 580 || !showTypes {
-                Throughput(samples: model.samples, showGraph: height >= 640 || !showTypes)
-            }
+            Throughput(samples: model.samples, showGraph: height >= 580)
             Divider().padding(.horizontal, 16)
             HStack(spacing: 7) {
                 Circle().fill(model.online ? Color.sea : .orange).frame(width: 7, height: 7)
@@ -99,85 +99,40 @@ struct Sidebar: View {
         }
     }
 
-    private func section(_ text: String) -> some View {
-        Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1)
-            .foregroundStyle(Color.supporting).padding(.leading, 11).padding(.bottom, 6)
-    }
-
-    private var categories: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Button {
-                    withAnimation(reduceMotion ? nil : .settle) { showTypes.toggle() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(showTypes ? "Filter by type" : filter.category?.title ?? "Filter by type")
-                            .font(.callout.weight(.semibold))
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
-                            .rotationEffect(.degrees(showTypes ? 90 : 0))
-                        Spacer()
-                    }.foregroundStyle(Color.supporting).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                if filter.category != nil {
-                    Button("Clear") { filter.category = nil }
-                        .font(.caption).buttonStyle(.link).help("Show all types")
-                }
-            }.padding(.horizontal, 11).frame(height: 26)
-            if showTypes {
-                ForEach(LibraryKind.allCases, id: \.self) { kind in
-                    let selected = filter.category == kind
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                            filter.category = selected ? nil : kind
-                        }
-                    } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: kind.symbol).frame(width: 19)
-                                .foregroundStyle(selected ? Color.oceanInk : .supporting)
-                            Text(kind.title).fontWeight(selected ? .medium : .regular)
-                            Spacer()
-                            if selected {
-                                Image(systemName: "checkmark").font(.caption.bold())
-                            } else {
-                                Text("\(model.items.count { $0.kind == kind && filter.matchesSource($0) && filter.activity.matches($0) })")
-                                    .font(.callout.monospacedDigit()).foregroundStyle(Color.supporting)
-                            }
-                        }
-                        .foregroundStyle(selected ? Color.oceanInk : .primary)
-                        .padding(.horizontal, 11).frame(height: 31)
-                        .background(Color.ocean.opacity(selected ? 0.085 : 0), in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    private func link(_ kind: LibraryKind?, organise: Bool = false) -> some View {
+        let active = model.showOrganiser == organise && (organise || filter.category == kind)
+        let count = organise ? model.audit.proposals.count : model.items.count { kind == nil || $0.kind == kind }
+        return Button {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.18)) {
+                model.showOrganiser = organise
+                if !organise {
+                    filter.category = kind
+                    if kind == nil { filter = TransferFilter() }
                 }
             }
-        }
-    }
-
-    @ViewBuilder private func link(_ entry: QueueActivity) -> some View {
-        let selected = filter.activity == entry
-        let count = model.items.count { filter.matchesCategory($0) && filter.matchesSource($0) && entry.matches($0) }
-        if entry != .errors || count > 0 || selected {
-            Button {
-                withAnimation(reduceMotion ? nil : .settle) { filter.activity = entry }
-            } label: {
-                HStack(spacing: 9) {
-                    Image(systemName: entry.icon).font(.system(size: 15, weight: .medium)).frame(width: 19)
-                        .foregroundStyle(entry == .errors ? Color.orange : selected ? .oceanInk : .supporting)
-                    Text(entry.rawValue).fontWeight(selected ? .semibold : .regular).lineLimit(1)
-                    Spacer(minLength: 3)
-                    Text("\(count)").font(.callout.monospacedDigit()).foregroundStyle(selected ? Color.oceanInk : .supporting)
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: organise ? "folder.badge.gearshape" : kind?.symbol ?? "tray.2")
+                    .font(.system(size: 15, weight: .medium)).frame(width: 19)
+                    .symbolEffect(.bounce, value: active && !reduceMotion)
+                    .foregroundStyle(active ? Color.oceanInk : .supporting)
+                Text(organise ? "Organise" : kind?.title ?? "All Transfers")
+                    .fontWeight(active ? .semibold : .regular)
+                Spacer(minLength: 2)
+                if !organise || count > 0 {
+                    Text("\(count)").font(.callout.monospacedDigit()).foregroundStyle(Color.supporting)
+                        .contentTransition(reduceMotion ? .identity : .numericText())
                 }
-                .padding(.horizontal, 11).frame(height: 34)
-                .foregroundStyle(selected ? Color.oceanInk : .primary)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: 8).fill(Color.ocean.opacity(0.105))
-                            .matchedGeometryEffect(id: "filter", in: highlight)
-                    }
+            }
+            .padding(.horizontal, 11).frame(height: kind == nil ? 38 : 34)
+            .foregroundStyle(active ? Color.oceanInk : .primary)
+            .background {
+                if active {
+                    RoundedRectangle(cornerRadius: 9).fill(Color.ocean.opacity(0.105))
+                        .matchedGeometryEffect(id: "filter", in: highlight)
                 }
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-        }
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

@@ -34,7 +34,7 @@ public struct MediaPlan: Sendable {
     public let destination: URL
     let source, root: URL
 
-    private static let media: Set<String> = [
+    static let media: Set<String> = [
         "avi", "mkv", "m4v", "mp4", "mov", "mpg", "mpeg", "m2ts", "ts", "webm", "wmv",
         "flac", "mp3", "m4a", "wav", "ogg", "srt", "ass", "ssa", "sub", "sup", "vtt", "idx", "nfo"
     ]
@@ -49,7 +49,7 @@ public struct MediaPlan: Sendable {
                       multiple: item.packSeasons.count > 1, files: files, root: root)
     }
 
-    private init(source: URL, title: String, year: Int?, kind: LibraryKind, fallback: Int?, multiple: Bool,
+    init(source: URL, title: String, year: Int?, kind: LibraryKind, fallback: Int?, multiple: Bool,
                  files: [PayloadFile], root: URL) throws {
         self.root = root.standardizedFileURL
         self.source = source.standardizedFileURL
@@ -94,7 +94,7 @@ public struct MediaPlan: Sendable {
     }
 
     /// Manual review of one film or show folder. This never runs from the queue timer.
-    public static func review(folder: URL, title: String, kind: LibraryKind, root: URL) async throws -> MediaPlan {
+    public static func review(folder: URL, title: String, kind: LibraryKind, root: URL, year: Int? = nil, stableBefore: Date? = nil) async throws -> MediaPlan {
         let fm = FileManager.default
         let base = folder.resolvingSymlinksInPath().standardizedFileURL
         let target = root.resolvingSymlinksInPath().standardizedFileURL
@@ -102,16 +102,24 @@ public struct MediaPlan: Sendable {
               !(target.path + "/").hasPrefix(base.path + "/") else {
             throw Failure("Choose a single release folder outside the destination.")
         }
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
         guard let scan = fm.enumerator(at: base, includingPropertiesForKeys: Array(keys),
                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
             throw Failure("Cannot read the selected folder.")
         }
         var files = [PayloadFile]()
+        var visited = 0
         while let url = scan.nextObject() as? URL {
             try Task.checkCancellation()
             let values = try url.resourceValues(forKeys: keys)
             if values.isSymbolicLink == true { scan.skipDescendants(); continue }
+            if let stableBefore {
+                visited += 1
+                guard visited <= 5000, scan.level <= 8 else { throw Failure("Choose a smaller release folder.") }
+                guard (values.contentModificationDate ?? .distantFuture) < stableBefore,
+                      !["part", "crdownload", "partial", "tmp", "download"].contains(url.pathExtension.lowercased())
+                else { throw Failure("This folder may still be downloading. Check it again later.") }
+            }
             guard values.isRegularFile == true, let size = values.fileSize,
                   media.contains(url.pathExtension.lowercased()) else { continue }
             // FileManager can enumerate /var via /private/var on macOS.
@@ -122,7 +130,10 @@ public struct MediaPlan: Sendable {
             files.append(PayloadFile(id: files.count, name: relative, length: Int64(size), done: Int64(size),
                                      wanted: true, priority: 0))
         }
-        return try MediaPlan(source: base, title: title, year: nil, kind: kind,
+        if stableBefore != nil {
+            files.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+        return try MediaPlan(source: base, title: title, year: year, kind: kind,
                              fallback: SeasonMarker.number(base.lastPathComponent),
                              multiple: !SeasonMarker.pack(base.lastPathComponent).isEmpty, files: files, root: target)
     }

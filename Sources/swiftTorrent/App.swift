@@ -76,7 +76,10 @@ struct QueueView: View {
         HStack(spacing: 0) {
             Sidebar(model: model, filter: $filter)
             Divider()
-            transfers
+            if model.showOrganiser {
+                OrganiseView(model: model)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 16)))
+            } else { transfers }
         }.background(Color(nsColor: .textBackgroundColor)).tint(.ocean)
         .task(id: sab.connectionID) { await sab.observeQueue() }
         .task(id: sab.snapshot) { await model.reloadSAB() }
@@ -111,7 +114,7 @@ struct QueueView: View {
                         } else {
                             queue(entries)
                         }
-                    }.animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: mode)
+                    }.animation(reduceMotion ? nil : .spring(duration: 0.37, bounce: 0.12), value: mode)
                 }
                 if inspect, let item = selection {
                     Divider()
@@ -139,6 +142,10 @@ struct QueueView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
+            if urls.count == 1, let url = urls.first, url.scheme?.lowercased() == "magnet" {
+                model.open(url)
+                return true
+            }
             if urls.count == 1, let url = urls.first, url.isFileURL, url.pathExtension.lowercased() == "nzb",
                model.sab.base != nil, !model.sab.busy {
                 model.sab.run(.upload(url))
@@ -148,21 +155,19 @@ struct QueueView: View {
             for url in torrents { model.open(url) }
             return !torrents.isEmpty
         } isTargeted: { dropping = $0 }
-        .onChange(of: visible.map(\.id)) { _, ids in
+        .onChange(of: visible.map(\.id), initial: true) { _, ids in
             if let key = model.selected, !ids.contains(key) { model.selected = nil }
         }
-        .onChange(of: entries.map(\.id)) {
-            guard let key = model.selected else { return }
-            for case .series(let show) in entries {
-                if let season = show.seasons.first(where: { $0.items.contains { $0.id == key } }) {
-                    expansion.series = show.id
-                    expansion.collapsed.remove(season.id)
-                    break
-                }
-            }
+        .onChange(of: entries.map(\.id), initial: true) {
+            expansion.sync(selection: model.selected, entries: entries)
         }
         .onChange(of: model.selected) {
+            if let selected = model.selected, model.items.contains(where: { $0.id == selected }),
+               !visible.contains(where: { $0.id == selected }) { filter = TransferFilter() }
             if model.selected != nil { inspect = true }
+            withAnimation(reduceMotion ? nil : .settle) {
+                expansion.sync(selection: model.selected, entries: entries)
+            }
         }
         .onChange(of: model.showingFiles) { if model.showingFiles { inspect = true } }
         .onChange(of: inspect) { if !inspect { model.showingFiles = false } }
@@ -178,15 +183,23 @@ struct QueueView: View {
     private var header: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(filter.activity.rawValue).font(.system(size: 22, weight: .bold)).lineLimit(1)
-                if filter.category != nil || filter.source != nil {
-                    Button { filter.category = nil; filter.source = nil } label: {
-                        HStack(spacing: 5) {
-                            Text([filter.category?.title, filter.source?.rawValue].compactMap { $0 }.joined(separator: " · ")).font(.callout.weight(.medium))
-                            Image(systemName: "xmark.circle.fill").font(.caption)
-                        }.foregroundStyle(Color.oceanInk)
-                    }.buttonStyle(.plain).help("Clear type and source filters")
-                }
+                Text(filter.category?.title ?? "Transfers").font(.system(size: 22, weight: .bold)).lineLimit(1)
+                Menu {
+                    ForEach(QueueActivity.allCases, id: \.self) { activity in
+                        let count = model.items.count { filter.matchesCategory($0) && filter.matchesSource($0) && activity.matches($0) }
+                        Button {
+                            filter.activity = activity
+                        } label: {
+                            Label("\(activity.rawValue)  ·  \(count)", systemImage: filter.activity == activity ? "checkmark" : activity.icon)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(filter.activity == .all ? "All activity" : filter.activity.rawValue)
+                        if let source = filter.source { Text("· " + source.rawValue) }
+                        Image(systemName: "chevron.down").font(.caption2.bold())
+                    }.font(.callout.weight(.medium)).foregroundStyle(Color.oceanInk).lineLimit(1)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Filter by activity")
             }.layoutPriority(1)
             Spacer(minLength: 0)
             HStack(spacing: 7) {
@@ -267,17 +280,12 @@ struct QueueView: View {
                                             expansion.toggle(show.id, model: model)
                                         }
                                     }
+                                    .background(expansion.series == show.id ? Color.ocean.opacity(0.085) : .clear)
                                     if expansion.series == show.id {
-                                        ForEach(show.seasons) { season in
-                                            SeasonHeader(season: season, expansion: $expansion, model: model)
-                                            if !expansion.collapsed.contains(season.id) {
-                                                ForEach(season.items) { item in
-                                                    EpisodeRow(item: item, model: model, width: layout.width, remove: { removal = $0 })
-                                                        .id("episode:" + item.id).onTapGesture { select(item) }
-                                                        .accessibilityAction { select(item) }
-                                                }
-                                            }
-                                        }
+                                        EpisodeList(show: show, expansion: $expansion, model: model,
+                                                    width: layout.width, select: select, remove: { removal = $0 })
+                                            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -12)))
+                                        Divider().padding(.bottom, 6)
                                     }
                                 }
                             }

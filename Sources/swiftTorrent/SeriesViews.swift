@@ -7,6 +7,21 @@ struct Expansion {
     var series: String?
     var collapsed = Set<String>()
 
+    mutating func sync(selection: String?, entries: [QueueEntry]) {
+        guard let selection else {
+            if !entries.contains(where: { $0.id == series }) { series = nil }
+            return
+        }
+        for case .series(let show) in entries {
+            if let season = show.seasons.first(where: { $0.items.contains { $0.id == selection } }) {
+                series = show.id
+                collapsed.remove(season.id)
+                return
+            }
+        }
+        series = nil
+    }
+
     @MainActor mutating func toggle(_ id: String, model: ClientModel) {
         series = series == id ? nil : id
         model.selected = nil
@@ -27,12 +42,25 @@ extension Series {
     }
 }
 
+struct PosterFlight: ViewModifier {
+    let id: String
+    let flight: Namespace.ID?
+    @MotionPreference private var reduceMotion
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let flight, !reduceMotion {
+            content.matchedGeometryEffect(id: id, in: flight)
+        } else { content }
+    }
+}
+
 struct SeriesHeader: View {
     let series: Series
     let model: ClientModel
     let expanded: Bool
     let width: CGFloat
     let gallery: Bool
+    var flight: Namespace.ID? = nil
     let toggle: () -> Void
     @MotionPreference private var reduceMotion
     @State private var hover = false
@@ -79,14 +107,16 @@ struct SeriesHeader: View {
                     ForEach(1...2, id: \.self) { layer in
                         RoundedRectangle(cornerRadius: 10).fill(.secondary.opacity(0.28))
                             .padding(.horizontal, CGFloat(6 * layer))
-                            .offset(y: expanded ? 0 : CGFloat(-4 * layer))
+                            .rotationEffect(.degrees(hover && !reduceMotion ? (layer == 1 ? -4 : 5) : 0), anchor: .bottom)
+                            .offset(y: CGFloat(-4 * layer))
                     }
                 }
                 .overlay {
                     if expanded { RoundedRectangle(cornerRadius: 14).stroke(Color.ocean, lineWidth: 3).padding(-4) }
                 }
                 .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
-                .offset(y: hover && !reduceMotion ? -3 : 0)
+                .offset(y: hover && !reduceMotion ? -4 : 0)
+                .modifier(PosterFlight(id: series.id, flight: flight))
                 .animation(reduceMotion ? nil : .settle, value: hover)
             HStack(spacing: 2) {
                 name
@@ -101,11 +131,10 @@ struct SeriesHeader: View {
             HStack(spacing: 5) {
                 Text(series.cover.title).font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(expanded ? Color.oceanInk : .primary)
-                if gallery { SourceMark(series) }
             }
             HStack(spacing: 5) {
-                if !gallery { SourceMark(series) }
-                Text(!gallery && width < 520 ? "\(series.count) transfers" : series.subtitle)
+                SourceMark(series)
+                Text(gallery || width < 600 ? "\(series.seasons.count) \(series.seasons.count == 1 ? "season" : "seasons")" : series.subtitle)
                     .font(.caption).foregroundStyle(Color.supporting).help(series.subtitle)
             }
         }.lineLimit(1)
@@ -153,12 +182,11 @@ struct SeasonHeader: View {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
                     .rotationEffect(.degrees(closed ? 0 : 90)).foregroundStyle(Color.supporting)
-                Text(season.title).font(.headline)
+                Text(season.title).font(.callout.bold())
                 Text("\(season.items.count)").font(.caption.monospacedDigit()).foregroundStyle(Color.supporting)
-                    .padding(.horizontal, 6).frame(height: 16).background(.primary.opacity(0.06), in: Capsule())
-                Spacer()
-            }.padding(.horizontal, 16).frame(height: 36).contentShape(Rectangle())
-        }.buttonStyle(.plain).background(.primary.opacity(0.035))
+                Rectangle().fill(.primary.opacity(0.10)).frame(height: 1)
+            }.padding(.leading, 30).padding(.trailing, 18).frame(height: 36).contentShape(Rectangle())
+        }.buttonStyle(.plain)
         .accessibilityValue(closed ? "Collapsed" : "Expanded")
     }
 }
@@ -173,12 +201,16 @@ struct EpisodeRow: View {
         let t = item.transfer
         let layout = Columns(width: width)
         HStack(spacing: layout.gap) {
-            HStack(spacing: 12) {
-                SourceMark(t)
-                Text(item.episodeLabel ?? "Pack").font(.callout.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(Color.supporting).lineLimit(1).frame(minWidth: 58, alignment: .leading)
-                if width >= 450 { Text(item.episodeTitle).lineLimit(1).truncationMode(.tail).help(t.name) }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.episodes.isEmpty ? (item.packSeasons.count > 1 ? item.episodeLabel ?? "Season pack" : "Season pack") : item.episodeTitle)
+                    .font(.callout.weight(.medium)).lineLimit(1).help(t.name)
+                HStack(spacing: 7) {
+                    if let marker = item.episodeLabel, !item.episodes.isEmpty {
+                        Text(marker).font(.caption.monospacedDigit()).foregroundStyle(Color.supporting).lineLimit(1)
+                    }
+                    SourceMark(t)
+                }
+            }.padding(.leading, width < 500 ? 21 : 38).frame(maxWidth: .infinity, alignment: .leading)
             TransferProgress(transfer: t).frame(width: layout.progress)
             if layout.hasRates {
                 Text(t.rateDownload > 0 ? rate(t.rateDownload) : t.rateUpload > 0 ? "↑ " + rate(t.rateUpload) : "—")
@@ -188,9 +220,46 @@ struct EpisodeRow: View {
                 Text(t.remaining).font(.callout).foregroundStyle(Color.supporting).frame(width: 68, alignment: .trailing)
             }
             PlaybackButton(item: item, model: model)
-        }.padding(.horizontal, layout.inset).frame(height: 49)
+        }.padding(.horizontal, layout.inset).frame(height: 52)
         .contentShape(Rectangle())
         .modifier(RowSurface(selected: model.selected == item.id))
         .contextMenu { TransferMenu(item: item, model: model, remove: remove) }
+    }
+}
+
+struct EpisodeList: View {
+    let show: Series
+    @Binding var expansion: Expansion
+    let model: ClientModel
+    let width: CGFloat
+    let select: (Item) -> Void
+    let remove: (Item) -> Void
+    @MotionPreference private var reduceMotion
+
+    var body: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(show.seasons) { season in
+                SeasonHeader(season: season, expansion: $expansion, model: model)
+                if !expansion.collapsed.contains(season.id) {
+                    ForEach(season.items) { item in
+                        let position = season.items.prefix(5).firstIndex { $0.id == item.id } ?? 5
+                        EpisodeRow(item: item, model: model, width: width, remove: remove)
+                            .id("episode:" + item.id)
+                            .onTapGesture { select(item) }
+                            .accessibilityAction { select(item) }
+                            .transition(reduceMotion ? .identity : .asymmetric(
+                                insertion: .opacity.combined(with: .offset(x: -16, y: -5))
+                                    .animation(.spring(duration: 0.39, bounce: 0.15).delay(Double(position) * 0.027)),
+                                removal: .opacity.animation(.easeOut(duration: 0.12))))
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 10)
+        .background(Color.ocean.opacity(0.038))
+        .overlay(alignment: .leading) {
+            Capsule().fill(Color.ocean.opacity(0.28)).frame(width: 2)
+                .padding(.leading, 17).padding(.bottom, 12).allowsHitTesting(false)
+        }
     }
 }

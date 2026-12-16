@@ -21,3 +21,7 @@ Let the selected poster travel into the detail sheet and back. Leave the source 
 Use a single full-width selection surface in the transfer list, including expanded episodes. Keep the main text in the system label colour and use a stronger secondary colour for numbers and supporting details. Keep the name, progress, speed and time columns aligned across series headers, episodes and individual rows. Hide the least important columns first when the inspector opens.
 
 Use the same sliding selector for list and gallery, inspector tabs and add categories. Keep a 14-point gap between inspector tabs and content. The file summary, type menu and search stay in place as the file list scrolls. Distinguish skipped files with text and an unchecked control in both appearances.
+
+Keep categories under All Transfers, activity in the queue heading and Organise separate from the queue. Use standard system typography throughout, including the wordmark. Spell out Torrent and Usenet. Give an expanded series one tinted area, a continuous guide and indented season and episode rows. In the gallery, follow one poster into the show and return to its position. Spring transitions follow the user’s actions and honour Reduce Motion.
+
+Organise pairs an inbox of downloads and folder names with a before-and-after preview. Keep the proposed action and its effect on originals visible below the file list. Discovery and approval are separate steps.

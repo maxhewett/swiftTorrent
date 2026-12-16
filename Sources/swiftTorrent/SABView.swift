@@ -81,7 +81,7 @@ struct ServerMenu: View {
         Menu {
             Picker("Source", selection: $filter.source) {
                 Text("All Sources").tag(nil as TransferFilter.Source?)
-                Label("Torrents", systemImage: "network").tag(TransferFilter.Source.torrent as TransferFilter.Source?)
+                Label("Torrents", systemImage: "arrow.triangle.branch").tag(TransferFilter.Source.torrent as TransferFilter.Source?)
                 Label("Usenet", systemImage: "cloud.fill").tag(TransferFilter.Source.usenet as TransferFilter.Source?)
             }.pickerStyle(.inline)
             Divider()

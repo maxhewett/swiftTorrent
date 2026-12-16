@@ -40,6 +40,8 @@ final class ClientModel {
         }
     }
 
+    let audit = AuditModel()
+    var showOrganiser = false
     var preferences = Preferences.Page.transfers
     var rpcPort: Int { isolated ? 29091 : legacyPort == 19091 ? 19092 : 19091 }
     private(set) var legacyPort: UInt16?
@@ -312,6 +314,7 @@ final class ClientModel {
                 }
             } catch { self.error = "Grab callback unavailable. " + error.localizedDescription }
             await refresh()
+            if !isolated { audit.schedule(self) }
         } catch {
             connection = "Engine unavailable"
             self.error = error.localizedDescription
@@ -322,6 +325,7 @@ final class ClientModel {
     func shutdown() async {
         shuttingDown = true
         timer?.cancel()
+        audit.stop()
         server?.stop()
         oldServer?.stop()
         web.stop()
@@ -462,7 +466,7 @@ final class ClientModel {
     // Magnets need to run to fetch metadata. RPC adds arrive via the same
     // queue snapshot, so no second directory scan or polling task is needed.
     @discardableResult
-    func enqueue(_ source: Transmission.Source, api: Transmission, category: String?, paused: Bool) async throws -> String {
+    func enqueue(_ source: Transmission.Source, api: Transmission, category: String?, paused: Bool, match: MediaMatch? = nil) async throws -> String {
         let hold: Bool
         if case .torrent = source { hold = filterFiles } else { hold = false }
         inserting += 1
@@ -471,6 +475,10 @@ final class ClientModel {
         if result.inserted && filterFiles {
             history?.forget(result.id)
             if hold && !paused { resumeAfterFiltering.insert(result.id) }
+        }
+        if let match {
+            if result.inserted { try await library?.record(match.grab(key: result.id)) }
+            else { message = "Already in the queue. Use Match in the inspector to change its title." }
         }
         return result.id
     }
@@ -552,13 +560,22 @@ final class ClientModel {
         run { try await $0.perform(action, on: [item.id]) }
     }
 
-    func add(_ source: Transmission.Source, category: String? = nil, paused: Bool = false, chooseFiles: Bool = false) {
+    func add(_ source: Transmission.Source, category: String? = nil, paused: Bool = false, chooseFiles: Bool = false, match: MediaMatch? = nil) {
         run { api in
-            let key = try await self.enqueue(source, api: api, category: category, paused: paused)
+            let key = try await self.enqueue(source, api: api, category: match?.kind.rawValue ?? category, paused: paused, match: match)
+            self.showOrganiser = false
             self.selected = key
             self.showingFiles = chooseFiles
             self.addInput = ""
             self.showingAdd = false
+        }
+    }
+
+    func rematch(_ item: Item, to match: MediaMatch) {
+        guard item.transfer.job == nil else { return }
+        run { api in
+            try await api.perform(.category(match.kind.rawValue, existing: item.transfer.labels), on: [item.id])
+            try await self.library?.record(match.grab(key: item.id))
         }
     }
 
@@ -634,6 +651,44 @@ final class ClientModel {
         }
         try await library.organizeFolder(plan, trashOriginals: trash)
         mediaStatus = "Organized files in \(plan.destination.path)"
+    }
+
+    var auditRoots: FolderAudit.Roots { .init(downloads: downloadPath, movies: movies, shows: shows) }
+
+    func protectedLocations(_ transfers: [Transfer]) -> [String] {
+        var paths = [String]()
+        for row in transfers {
+            let dir = row.job == nil ? row.downloadDir : downloadPath
+            guard !dir.isEmpty else { continue }
+            let base = URL(fileURLWithPath: dir, isDirectory: true)
+            paths.append(base.appendingPathComponent(row.name, isDirectory: false).path)
+            let downloads = URL(fileURLWithPath: downloadPath, isDirectory: true).standardizedFileURL
+            if base.standardizedFileURL.path != downloads.path &&
+                !(base.standardizedFileURL.deletingLastPathComponent().path == downloads.path &&
+                  LibraryKind.match(base.lastPathComponent) != nil) {
+                paths.append(base.path)
+            }
+        }
+        return paths
+    }
+
+    private func liveProtection(_ roots: FolderAudit.Roots) async throws -> [String] {
+        guard let api = engine?.rpc, !shuttingDown, online else { throw Failure("Wait for the transfer engine.") }
+        let rows = try await api.transfers()
+        if sab.base != nil { await sab.refresh() }
+        guard sab.problem == nil, !sab.busy, !sab.refreshing, auditRoots == roots, !processingMedia, organizing.isEmpty,
+              !shuttingDown else { throw Failure("Check your folders and connections and wait for existing operations to finish.") }
+        return protectedLocations(rows + (sab.snapshot?.transfers ?? []))
+    }
+
+    func approve(_ review: FolderAudit.Review, roots: FolderAudit.Roots) async throws {
+        guard let library else { throw Failure("Wait for the library.") }
+        commandsInFlight += 1
+        defer { commandsInFlight -= 1 }
+        let paths = try await liveProtection(roots)
+        try await FolderAudit().apply(review, protected: paths, library: library) {
+            try await self.liveProtection(roots)
+        }
     }
 
     func organizeCompleted() {

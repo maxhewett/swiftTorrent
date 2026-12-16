@@ -11,14 +11,25 @@ struct Inspector: View {
     let remove: () -> Void
     @Environment(\.openSettings) private var openSettings
     @State private var move = false
+    @State private var matching = false
     @State private var preview = false
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 SourceMark(item.transfer)
-                Text(item.transfer.job == nil ? "Torrent" : "Usenet · SABnzbd").font(.system(size: 12, weight: .semibold))
+                if item.transfer.job != nil { Text("· SABnzbd").font(.caption) }
                 Spacer()
+                if item.transfer.job == nil {
+                    Button(item.grab == nil ? "Match…" : "Fix Match…") { matching = true }
+                        .buttonStyle(.link)
+                        .sheet(isPresented: $matching) {
+                            MatchEditor(model: model, name: item.transfer.name,
+                                        initial: item.kind == .other ? nil : MediaMatch(item)) {
+                                model.rematch(item, to: $0)
+                            }
+                        }
+                }
                 Button("Close", systemImage: "xmark", action: close)
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Color.supporting).help("Hide inspector")
             }.padding(.horizontal, 18).frame(height: 34)
@@ -39,6 +50,9 @@ struct Inspector: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.title).font(.system(size: 17, weight: .bold)).lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true).help(item.title).textSelection(.enabled)
+                    if !item.episodes.isEmpty, item.episodeTitle != item.transfer.name {
+                        Text(item.episodeTitle).font(.callout.weight(.medium)).lineLimit(1)
+                    }
                     Text(item.detail.isEmpty ? item.kind.title : item.detail)
                         .font(.callout).foregroundStyle(Color.supporting).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -321,11 +335,27 @@ struct AddView: View {
     @Bindable var model: ClientModel
     @Environment(\.dismiss) private var dismiss
     @State private var category = ""
+    @State private var match: MediaMatch?
+    @State private var matching = false
     @State private var paused = false
     @State private var file: URL?
     @FocusState private var editing: Bool
 
+    private var release: String { file?.deletingPathExtension().lastPathComponent ?? ReleaseHint.magnetName(magnet) }
     private var magnet: String { model.addInput.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func description(_ hint: ReleaseHint, kind: LibraryKind) -> String {
+        var parts = [match == nil ? "Detected" : "Matched", kind.title]
+        if let year = match == nil ? hint.year : match?.year { parts.append(String(year)) }
+        if kind == .tv {
+            let seasons = match?.seasons ?? (hint.season.map { [$0] } ?? hint.pack)
+            if !seasons.isEmpty {
+                let marker = seasons.map { String(format: "S%02d", $0) }.joined(separator: " + ")
+                parts.append(marker + (match?.episodes ?? hint.episodes).map { String(format: "E%02d", $0) }.joined())
+            }
+        }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 19) {
@@ -354,6 +384,26 @@ struct AddView: View {
             }
             ChoiceStrip(selection: $category, options: [.init("", "Automatic")] +
                         LibraryKind.allCases.map { .init($0.rawValue, $0.title, $0.symbol) })
+            if file != nil || magnet.lowercased().hasPrefix("magnet:?") {
+                let hint = ReleaseHint(release)
+                let kind = match?.kind ?? LibraryKind(rawValue: category) ?? hint.kind
+                HStack(spacing: 12) {
+                    Image(systemName: kind.symbol).font(.title2).foregroundStyle(Color.oceanInk)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(match?.title ?? (release.isEmpty ? "No display name" : hint.title)).font(.headline).lineLimit(1)
+                        Text(description(hint, kind: kind)).foregroundStyle(Color.supporting).font(.callout).lineLimit(1)
+                    }
+                    Spacer()
+                    if match != nil { Button("Reset") { match = nil; category = "" }.buttonStyle(.link) }
+                    Button(match == nil ? "Match…" : "Edit…") { matching = true }
+                }.padding(12).background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+                .sheet(isPresented: $matching) {
+                    MatchEditor(model: model, name: release, initial: match, preferred: LibraryKind(rawValue: category)) {
+                        match = $0
+                        category = $0.kind.rawValue
+                    }
+                }
+            }
             if model.filterFiles {
                 Label("Only allowed file types will download. Change individual choices in Files.", systemImage: "line.3.horizontal.decrease.circle")
                     .font(.callout).foregroundStyle(Color.supporting).fixedSize(horizontal: false, vertical: true)
@@ -370,12 +420,15 @@ struct AddView: View {
                         let source: Transmission.Source
                         if let file { source = .torrent(try Data(contentsOf: file)) }
                         else { source = .magnet(magnet) }
-                        model.add(source, category: category, paused: paused, chooseFiles: paused && file != nil)
+                        model.add(source, category: category, paused: paused, chooseFiles: paused && file != nil, match: match)
                     } catch { model.error = error.localizedDescription }
                 }.disabled(!model.online || (file == nil && !magnet.lowercased().hasPrefix("magnet:?")))
                     .keyboardShortcut(.defaultAction)
             }
         }.padding(24).frame(width: 490).tint(.ocean).onAppear { editing = true }
+            .onChange(of: model.addInput) { if match != nil { match = nil; category = "" } }
+            .onChange(of: file) { match = nil; category = "" }
+            .onChange(of: category) { if category != match?.kind.rawValue { match = nil } }
             .onDisappear { model.addInput = "" }
     }
 }

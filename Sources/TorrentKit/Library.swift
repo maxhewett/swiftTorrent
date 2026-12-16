@@ -36,12 +36,12 @@ public struct Grab: Codable, Sendable, Equatable {
     public let episodes: [Int]
     public let seasonNumbers: [Int]?
     public let ids: [String: String]
-    public var kind: LibraryKind { source == "sonarr" ? .tv : .movie }
+    public var kind: LibraryKind { source == "sonarr" || source == "manual-tv" ? .tv : .movie }
 
     init(key: String, service: MediaService, mediaID: Int?, title: String, year: Int?,
-         season: Int?, episodes: [Int], ids: [String: String], seasons: [Int]? = nil) {
+         season: Int?, episodes: [Int], ids: [String: String], seasons: [Int]? = nil, manual: Bool = false) {
         hash = key
-        source = service.rawValue.lowercased()
+        source = manual ? (service == .sonarr ? "manual-tv" : "manual-movie") : service.rawValue.lowercased()
         self.mediaID = mediaID
         self.title = title
         self.year = year
@@ -105,13 +105,6 @@ public struct Item: Identifiable, Equatable, Sendable {
     public let season: Int?
     public let packSeasons: [Int]
     public let episodes: [Int]
-    // Try season markers before years so a remake year doesn't hide the episode.
-    private static let show = try! NSRegularExpression(
-        pattern: #"(?i)^(.+?)(?:[. _(-]+((?:19|20)[0-9]{2})\)?)?[. _(-]+(?:s(?:easons?[. _-]*)?([0-9]{1,2})((?:-?e[0-9]{1,3})*)|([0-9]{1,2})x([0-9]{2,3}))(?:[. _),&+\-]|$)"#
-    )
-    private static let film = try! NSRegularExpression(
-        pattern: #"^(.+?)[. _(-]+((?:19|20)[0-9]{2})(?:[. _)\-]|$)"#
-    )
     public var episodeLabel: String? {
         if packSeasons.count > 1 { return packSeasons.map { String(format: "S%02d", $0) }.joined(separator: " + ") }
         guard let season else { return nil }
@@ -139,7 +132,7 @@ public struct Item: Identifiable, Equatable, Sendable {
         var parts: [String] = []
         if let year { parts.append(String(year)) }
         if let episodeLabel { parts.append(episodeLabel) }
-        if let origin = grab?.source { parts.append(origin.capitalized) }
+        if let origin = grab?.source { parts.append(origin.hasPrefix("manual-") ? "Manual" : origin.capitalized) }
         return parts.joined(separator: " · ")
     }
 
@@ -153,35 +146,17 @@ public struct Item: Identifiable, Equatable, Sendable {
         } else {
             given = category ?? grab?.kind ?? LibraryKind.match(URL(fileURLWithPath: transfer.downloadDir).lastPathComponent)
         }
-        let name = transfer.name as NSString
-        let range = NSRange(location: 0, length: name.length)
-        let show = given == .movie ? nil : Self.show.firstMatch(in: transfer.name, range: range)
+        let hint = ReleaseHint(transfer.name, movie: given == .movie)
+        title = grab?.title ?? hint.title
+        let manual = grab?.source.hasPrefix("manual-") == true
+        year = manual ? grab?.year : grab?.year ?? hint.year
+        kind = given ?? hint.kind
         let reported = grab?.seasonNumbers ?? []
-        let pack = reported.count > 1 ? reported : show == nil ? [] : SeasonMarker.pack(transfer.name)
-        packSeasons = pack
-        if let hit = show ?? Self.film.firstMatch(in: transfer.name, range: range) {
-            func field(_ group: Int) -> String {
-                let part = hit.range(at: group)
-                return part.location == NSNotFound ? "" : name.substring(with: part)
-            }
-            title = grab?.title ?? field(1).replacingOccurrences(of: ".", with: " ")
-                .replacingOccurrences(of: "_", with: " ")
-            year = grab?.year ?? Int(field(2))
-            season = pack.count > 1 ? nil : grab?.season ?? (show == nil ? nil : Int(field(3)) ?? Int(field(5)))
-            if pack.count > 1 { episodes = [] }
-            else if let values = grab?.episodes, !values.isEmpty {
-                episodes = values
-            } else if show != nil {
-                episodes = (field(4) + field(6)).split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-            } else { episodes = [] }
-            kind = given ?? (show == nil ? .movie : .tv)
-        } else {
-            title = grab?.title ?? transfer.name
-            year = grab?.year
-            season = grab?.season
-            episodes = grab?.episodes ?? []
-            kind = given ?? .other
-        }
+        packSeasons = reported.count > 1 ? reported : manual ? [] : hint.pack
+        season = packSeasons.isEmpty ? grab?.season ?? (manual ? nil : hint.season) : nil
+        if !packSeasons.isEmpty { episodes = [] }
+        else if let grab, manual || !grab.episodes.isEmpty { episodes = grab.episodes }
+        else { episodes = hint.episodes }
     }
 
     public enum Order: String, CaseIterable, Sendable { case activity, title, progress, speed, newest, size }

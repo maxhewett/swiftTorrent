@@ -25,14 +25,12 @@ struct SourceMark: View {
     var body: some View {
         let label = torrent && usenet ? "Torrent and Usenet" : usenet ? "Usenet · SABnzbd" : "Torrent · Transmission"
         HStack(spacing: 3) {
-            if torrent {
-                Image(systemName: "network").foregroundStyle(Color.oceanInk)
-            }
-            if usenet {
-                Image(systemName: "cloud.fill").foregroundStyle(.orange)
-            }
+            if torrent { Image(systemName: "arrow.triangle.branch") }
+            if usenet { Image(systemName: "cloud.fill") }
+            Text(torrent && usenet ? "Mixed" : usenet ? "Usenet" : "Torrent")
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(.system(size: 10.5, weight: .medium))
+        .foregroundStyle(torrent && usenet ? Color.supporting : usenet ? .sea : .oceanInk)
         .fixedSize().help(label)
         .accessibilityElement(children: .ignore).accessibilityLabel(label)
     }

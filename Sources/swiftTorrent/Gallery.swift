@@ -37,71 +37,72 @@ struct PosterGallery: View {
     @MotionPreference private var reduceMotion
     @FocusState private var focused: Bool
 
+    @State private var returnID: String?
+    @Namespace private var posterFlight
+
+    private var openShow: Series? {
+        guard let id = expansion.series, case .series(let show) = entries.first(where: { $0.id == id }) else { return nil }
+        return show
+    }
+
     var body: some View {
         GeometryReader { geo in
             let columns = max(2, Int((geo.size.width - 22) / 178))
             let width = max(1, floor((geo.size.width - 48 - CGFloat(columns - 1) * 20) / CGFloat(columns)))
-            let fullWidth = width * CGFloat(columns) + CGFloat(columns - 1) * 20
-            ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(0..<((entries.count + columns - 1) / columns), id: \.self) { row in
-                            let slice = entries.dropFirst(row * columns).prefix(columns)
-                            HStack(alignment: .top, spacing: 20) {
-                                ForEach(slice) { entry in
-                                    tile(entry, width: width, row: row, scroll: scroll)
-                                }
-                            }.padding(.top, 16).padding(.bottom, 6).id(row)
-                            if let match = slice.first(where: { $0.id == expansion.series }),
-                               case .series(let show) = match {
-                                episodes(show, width: fullWidth)
-                                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
-                            }
-                        }
-                    }
-                    .frame(width: fullWidth, alignment: .leading).frame(maxWidth: .infinity).padding(.bottom, 20)
-                }
-                .focusable().focused($focused).focusEffectDisabled()
-                .onAppear { reveal(columns, scroll: scroll) }
-                .onChange(of: columns) { reveal(columns, scroll: scroll) }
-                .onMoveCommand { direction in
-                    let step: Int
-                    switch direction {
-                    case .up: step = -columns
-                    case .down: step = columns
-                    case .left: step = -1
-                    case .right: step = 1
-                    @unknown default: return
-                    }
-                    guard !entries.isEmpty else { return }
-                    let index = min(entries.count - 1, max(0, indexOfSelection.map { $0 + step } ?? 0))
-                    switch entries[index] {
-                    case .transfer(let item): model.selected = item.id
-                    case .series(let series):
-                        model.selected = nil
-                        expansion.series = series.id
-                    }
-                    withAnimation(reduceMotion ? nil : .settle) { scroll.scrollTo(index / columns, anchor: .top) }
-                }
-                .onDeleteCommand { if let item = model.current { remove(item) } }
+            if let show = openShow {
+                detail(show, width: geo.size.width)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(x: 52)))
+            } else {
+                grid(columns: columns, width: width)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.94)))
             }
+        }.clipped()
+    }
+
+    private func grid(columns: Int, width: CGFloat) -> some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 20), count: columns), spacing: 26) {
+                    ForEach(entries) { entry in tile(entry, width: width).id(entry.id) }
+                }.padding(.vertical, 24)
+            }
+            .focusable().focused($focused).focusEffectDisabled()
+            .onAppear {
+                if let key = model.selected ?? returnID { scroll.scrollTo(key, anchor: .center) }
+            }
+            .onChange(of: columns) {
+                if let key = model.selected { scroll.scrollTo(key, anchor: .center) }
+            }
+            .onMoveCommand { direction in
+                let step: Int
+                switch direction {
+                case .up: step = -columns
+                case .down: step = columns
+                case .left: step = -1
+                case .right: step = 1
+                @unknown default: return
+                }
+                guard !entries.isEmpty else { return }
+                let index = min(entries.count - 1, max(0, indexOfSelection.map { $0 + step } ?? 0))
+                withAnimation(reduceMotion ? nil : .settle) {
+                    switch entries[index] {
+                    case .transfer(let item):
+                        model.selected = item.id
+                        scroll.scrollTo(item.id)
+                    case .series(let series): expansion.toggle(series.id, model: model)
+                    }
+                }
+            }
+            .onDeleteCommand { if let item = model.current { remove(item) } }
         }
     }
 
     private var indexOfSelection: Int? {
         if let selected = model.selected, let index = entries.firstIndex(where: { $0.id == selected }) { return index }
-        return entries.firstIndex { $0.id == expansion.series }
+        return entries.firstIndex { $0.id == returnID }
     }
 
-    private func reveal(_ columns: Int, scroll: ScrollViewProxy) {
-        if let item = model.current, expansion.series != nil, !entries.contains(where: { $0.id == item.id }) {
-            scroll.scrollTo(item.id)
-        } else if let index = indexOfSelection {
-            scroll.scrollTo(index / columns, anchor: .top)
-        }
-    }
-
-    @ViewBuilder private func tile(_ entry: QueueEntry, width: CGFloat, row: Int, scroll: ScrollViewProxy) -> some View {
+    @ViewBuilder private func tile(_ entry: QueueEntry, width: CGFloat) -> some View {
         switch entry {
         case .transfer(let item):
             GalleryTile(item: item, width: width, model: model, selected: model.selected == item.id)
@@ -113,33 +114,70 @@ struct PosterGallery: View {
                 .contextMenu { TransferMenu(item: item, model: model, remove: remove) }
         case .series(let show):
             SeriesHeader(series: show, model: model, expanded: expansion.series == show.id,
-                         width: width, gallery: true) {
+                         width: width, gallery: true, flight: posterFlight) {
                 focused = true
-                withAnimation(reduceMotion ? nil : .settle) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.46, bounce: 0.16)) {
                     expansion.toggle(show.id, model: model)
-                    if expansion.series != nil { scroll.scrollTo(row, anchor: .top) }
                 }
             }
         }
     }
 
-    private func episodes(_ show: Series, width: CGFloat) -> some View {
-        LazyVStack(spacing: 0) {
-            ForEach(show.seasons) { season in
-                SeasonHeader(season: season, expansion: $expansion, model: model)
-                if !expansion.collapsed.contains(season.id) {
-                    ForEach(season.items) { item in
-                        EpisodeRow(item: item, model: model, width: width, remove: remove)
-                            .id(item.id).onTapGesture { model.selected = item.id }
-                        Divider()
+    private func detail(_ show: Series, width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button {
+                    returnID = show.id
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.41, bounce: 0.17)) {
+                        expansion.toggle(show.id, model: model)
+                    }
+                } label: {
+                    Label("All posters", systemImage: "chevron.left")
+                        .font(.callout.bold()).foregroundStyle(Color.oceanInk)
+                }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                Spacer()
+                SourceMark(show)
+            }.padding(.horizontal, 20).frame(height: 40)
+            HStack(spacing: 17) {
+                Poster(item: show.cover, width: 66, artwork: model.artwork)
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 4)
+                    .modifier(PosterFlight(id: show.id, flight: posterFlight))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(show.cover.title).font(.title.bold()).lineLimit(2)
+                    Text(show.subtitle).foregroundStyle(Color.supporting)
+                    HStack {
+                        Meter(fraction: show.progress, color: .oceanInk)
+                        Text(show.progress, format: .percent.precision(.fractionLength(0))).font(.caption)
                     }
                 }
+            }.padding(.horizontal, 20).padding(.bottom, 16).padding(.top, 6)
+            Divider()
+            ScrollViewReader { scroll in
+                ScrollView {
+                    EpisodeList(show: show, expansion: $expansion, model: model, width: width, select: {
+                        model.selected = $0.id
+                        focused = true
+                    }, remove: remove)
+                }
+                .focusable().focused($focused).focusEffectDisabled()
+                .onAppear {
+                    focused = true
+                    if let id = model.selected { scroll.scrollTo("episode:" + id) }
+                }
+                .onMoveCommand { direction in
+                    guard direction == .up || direction == .down else { return }
+                    let items = show.seasons.filter { !expansion.collapsed.contains($0.id) }.flatMap(\.items)
+                    guard !items.isEmpty else { return }
+                    let next = items.firstIndex { $0.id == model.selected }.map { $0 + (direction == .up ? -1 : 1) } ?? 0
+                    let id = items[min(items.count - 1, max(0, next))].id
+                    model.selected = id
+                    scroll.scrollTo("episode:" + id)
+                }
+                .onDeleteCommand { if let item = model.current { remove(item) } }
             }
+        }.background(alignment: .top) {
+            LinearGradient(colors: [Color.ocean.opacity(0.095), .clear], startPoint: .top, endPoint: .bottom).frame(height: 200)
         }
-        .frame(width: width)
-        .background(Color.ocean.opacity(0.035))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.09)))
     }
 }
 
@@ -201,18 +239,18 @@ private struct GalleryTile: View, Equatable {
                     }
                 }
                 .shadow(color: .black.opacity(hovered ? 0.24 : 0.13), radius: hovered ? 8 : 3, y: hovered ? 5 : 2)
-                .offset(y: hovered && !reduceMotion ? -3 : 0)
+                .rotation3DEffect(.degrees(hovered && !reduceMotion ? 5 : 0), axis: (x: -0.5, y: 1, z: 0))
+                .offset(y: hovered && !reduceMotion ? -4 : 0)
                 .animation(reduceMotion ? nil : .settle, value: hovered)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    Text(item.title).font(.system(size: 14, weight: .semibold))
+                    Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(selected ? Color.oceanInk : .primary).help(transfer.name)
                     Spacer(minLength: 0)
-                    SourceMark(transfer)
                 }
                 HStack(spacing: 5) {
-                    Text(item.detail.isEmpty ? item.kind.title : item.detail)
+                    SourceMark(transfer)
                     Spacer(minLength: 0)
                     if transfer.rateDownload > 0 {
                         Text(rate(transfer.rateDownload)).foregroundStyle(Color.oceanInk)

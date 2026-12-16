@@ -96,7 +96,7 @@ struct Preferences: View {
                 HStack(spacing: 8) {
                     AppMark(size: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("swiftTorrent").font(.system(size: 16, weight: .bold, design: .rounded))
+                        Text("swiftTorrent").font(.system(size: 16, weight: .bold))
                         Text(version)
                             .font(.caption).foregroundStyle(Color.supporting)
                     }

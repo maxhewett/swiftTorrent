@@ -13,6 +13,11 @@ public struct PosterRequest: Hashable, Sendable {
     enum Match: Hashable, Sendable { case local(Int), external(Int), download(String) }
     let match: Match
 
+    public init(service: MediaService, localID: Int) {
+        self.service = service
+        match = .local(localID)
+    }
+
     public init?(_ item: Item) {
         switch item.grab?.kind ?? item.kind {
         case .movie: service = .radarr
@@ -121,6 +126,28 @@ public actor PosterStore {
         self.fetch = fetch
         images.totalCostLimit = 8 * 1024 * 1024
         images.countLimit = 48
+    }
+
+    private var catalogue: (Date, [MediaMatch])?
+
+    // Search locally. Neither magnet links nor release names leave this Mac.
+    public func matches(_ text: String) async throws -> [MediaMatch] {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        let entries: [MediaMatch]
+        if let cached = catalogue, cached.0.timeIntervalSinceNow > -300 {
+            entries = cached.1
+        } else {
+            struct Record: Decodable { let id: Int; let title: String; let year, tvdbId, tmdbId: Int? }
+            let tv = server.service == .sonarr
+            let data = try await fetch(server.request(tv ? "series" : "movie"))
+            entries = try JSONDecoder().decode([Record].self, from: data).map { row in
+                MediaMatch(title: row.title, kind: tv ? .tv : .movie, year: row.year, mediaID: row.id,
+                    ids: (tv ? row.tvdbId : row.tmdbId).map { [tv ? "tvdbid" : "tmdbid": String($0)] } ?? [:])
+            }
+            catalogue = (Date(), entries)
+        }
+        return Array(entries.lazy.filter { $0.title.localizedCaseInsensitiveContains(query) }.prefix(20))
     }
 
     public func test() async throws -> String {

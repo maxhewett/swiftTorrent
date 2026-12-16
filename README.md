@@ -6,7 +6,7 @@ A standalone macOS torrent client for Apple Silicon, targeting macOS 15 and late
 
 1. Unzip `swiftTorrent.zip` and open `swiftTorrent.app`. The swiftTorrent menu includes **Check for Updates…** and stable and beta update channels.
 2. Open **Settings → Transfers** to choose the download limit and seed ratio. Set the download location in **Settings → Folders** and select **Save Changes**. The default is `~/Downloads/swiftTorrent`.
-3. Use **Add Torrent** (⌘N) for magnets and files, or drop a torrent file onto the queue to start it immediately. Under **Filter by type**, click Movies, TV Shows or Other. Click again to clear it. Combine this with an activity or search with ⌘F. Activity counts reflect the selected type. Use the × beside the category in the queue heading to clear it without resetting search or activity. Select a transfer to inspect its progress, priority, category or wanted files. Toggle the inspector with ⌘I. Removing a transfer from the Mac app keeps the files.
+3. Use **Add Torrent** (⌘N) for magnets and files, or drop a torrent file onto the queue to start it immediately. Choose TV Shows, Movies or Other in the sidebar. Use **All activity** beneath the heading to filter by status or press ⌘F to search. **All Transfers** resets the filters. Select a transfer to inspect its progress, priority, category or wanted files. Toggle the inspector with ⌘I. Removing a transfer from the Mac app keeps the files.
 4. Follow the [Sonarr and Radarr setup guide](docs/arr-integration.md) for the native Transmission connection and optional On Grab metadata.
 
 The Dock icon shows download and upload speeds and a badge with the number of active downloads. Both include SABnzbd when connected. In **Settings → Transfers → Dock icon** you can hide the badge or overlay, pick one speed or the estimated time remaining, and change the style. swiftTorrent reuses your Dock preferences from 0.35.
@@ -51,9 +51,11 @@ Transmission starts with the saved v1 magnets. It may need peers to fetch metada
 
 Choose **Settings → Posters** and test each service using its server URL and API key. Use the list (⌘1) for speeds and estimates, or the gallery (⌘2) for posters. Both keep the same sort order, filters and selection. In the gallery, select a cover and use the arrow keys to browse. Click the artwork in the inspector for a larger preview. Right-click a transfer and choose **Refresh Poster** to retry a missing or outdated image.
 
-**All Transfers** combines torrents and active SABnzbd queue entries. A blue network icon marks torrents and an orange cloud marks Usenet. Hover for the source name or search for `torrent` or `usenet`. The list, posters, sort options, filters and transfer counts cover both sources. A mixed series shows both icons, with one icon beside each episode.
+**All Transfers** combines torrents and active SABnzbd queue entries. Blue **Torrent** and green **Usenet** labels identify the source. Search for either name to filter the list. The list, posters, sort options, filters and transfer counts cover both sources. A mixed series shows both icons, with the source beside each episode.
 
-When multiple TV transfers match, the gallery shows one poster per series. Click the poster or its list row to reveal seasons. Click a season to collapse it. Select an episode to inspect that transfer, or use its pause button and context menu directly. Season packs and multi-episode releases remain single transfers. Progress is weighted by known download sizes. The sidebar counts individual transfers.
+When multiple TV transfers match, the gallery shows one poster per series. Select its poster to focus on a single series. **All posters** or Escape takes you back to its place in the gallery. In the list, select the show row to expand its seasons inline. Click a season to collapse it. Select an episode to inspect that transfer, or use its pause button and context menu directly. Season packs and multi-episode releases remain single transfers. Progress is weighted by known download sizes. The sidebar counts individual transfers.
+
+Open, drop or paste a magnet link in **Add Torrent**. The preview reads the display name when available. Choose **Match…** to enter a title and year, reuse a match from your queue or search a connected Sonarr or Radarr library. Library search fetches the configured server’s catalogue on demand and filters it locally, with a five-minute cache. Use comma-separated season numbers for packs and leave episodes blank. After adding, use **Match…** or **Fix Match…** in the inspector, including for magnets without names. This changes local metadata and the category. It does not rename the torrent payload or move an earlier import.
 
 Matching uses TVDB IDs, then Sonarr IDs, then the title and year for manually added releases. Different IDs and missing metadata can leave some releases separate. The first matching transfer determines the series position in the current sort. Seasons and episodes use numerical order.
 
@@ -70,7 +72,13 @@ Connect Sonarr and Radarr in **Settings → Posters** to match jobs using their 
 
 While visible, the app checks the server every four seconds with queued work and every 15 seconds when empty or paused. Use ⌘R for a manual refresh. Disconnecting removes the saved key and leaves remote jobs running.
 
-## Organize media
+## Organise media
+
+Open **Organise** in the sidebar. Set separate, non-overlapping Downloads, Movies and TV folders in **Folders…**. Only one media destination is required. **Scan Now** looks for named releases in Downloads and recognised category folders, movie folders with a release year, show names containing dots or underscores, and season names like S01. **Check every 6 hours** is optional and works while swiftTorrent is running. Scans skip recent changes (ten minutes), hidden items, links and known queue paths. They stop after 20,000 directory entries. The queue refresh timer never scans folders.
+
+Select a suggestion to compare paths and review a release’s files. **Copy Files** keeps the originals. If every proposed library file exists with the expected size, **Verify & Trash…** asks for confirmation, compares contents and checks the queue again before moving verified download files to the Mac Trash. It leaves the enclosing folder and unlisted files alone. **Rename Folder** changes the name in place without merging. Check any paths managed by other apps before renaming. **Skip** hides a suggestion until the next scan. Scheduled checks never approve changes.
+
+Use **More** for manual folder review, copying completed torrents or opening cleanup settings. Only local files and mounted folders are accessible. Connecting SABnzbd does not give swiftTorrent access to remote files.
 
 If Sonarr or Radarr imports your downloads, keep automatic copying disabled. Otherwise choose destinations for movies and TV shows in **Settings → Folders**. **Copy Media** copies completed, wanted media and sidecar files into folders such as `Film (2025)` or `Series/Season 02`. It preserves the original for seeding and reports a conflict if an existing file differs. **Copy completed media** organizes new completions and existing finished transfers with a recognized media type. **Organize Now** runs a single batch and retries failures. The app remembers successful imports across launches.
 
