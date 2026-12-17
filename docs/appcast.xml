@@ -4,12 +4,12 @@
         <title>swiftTorrent</title>
         <item>
             <title>1.0.3</title>
-            <pubDate>Thu, 17 Dec 2026 13:58:45 +1300</pubDate>
-            <sparkle:version>104</sparkle:version>
+            <pubDate>Thu, 17 Dec 2026 17:21:41 +1300</pubDate>
+            <sparkle:version>105</sparkle:version>
             <sparkle:shortVersionString>1.0.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/maxhewett/swiftTorrent/releases/download/v1.0.3/swiftTorrent-1.0.3.zip" length="6610906" type="application/octet-stream" sparkle:edSignature="52iZWNmhJJO0Oj201mYURB0KRbcPJJ6pvO04AdbMQjgfp7hlvaQlPxPdyFrqoPzFt0sJi/euIRofyM4uPOsPBA=="/>
+            <enclosure url="https://github.com/maxhewett/swiftTorrent/releases/download/v1.0.3/swiftTorrent-1.0.3.zip" length="6610898" type="application/octet-stream" sparkle:edSignature="la8XPv/dQHLcrZci3MnjN9WuU8fReegPwpKjdmmRVZpd5yXKh52LAmxSwfmU/3vWaY0aNv07c9OHLAnd2QRwDQ=="/>
         </item>
     </channel>
 </rss>
