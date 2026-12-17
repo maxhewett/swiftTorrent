@@ -27,6 +27,45 @@ actor ServerKeys {
         return try JSONDecoder().decode(Entry.self, from: data)
     }
 
+    // 0.35 stored raw UTF-8 values under these exact service and account names.
+    // Check availability separately. Read a secret only for an explicit search.
+    private func legacy(_ name: String, read: Bool) throws -> String? {
+        let account = "swiftTorrent.settings." + name
+        let query: [String:Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "swiftTorrent.metadata-providers",
+            kSecAttrAccount as String: account,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            (read ? kSecReturnData : kSecReturnAttributes) as String: true
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            return UserDefaults.standard.string(forKey: account)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard status == errSecSuccess else { throw Failure("Allow swiftTorrent to read the saved metadata key in Keychain.") }
+        guard read else { return name }
+        return (result as? Data).flatMap { String(data: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func savedSources() throws -> [SavedSource] {
+        try SavedSource.allCases.filter { source in
+            let enabled = UserDefaults.standard.object(forKey: "swiftTorrent.settings." + source.setting) as? Bool
+            guard enabled ?? (source == .trakt) else { return false }
+            return try legacy(source.account, read: false)?.isEmpty == false
+        }
+    }
+
+    func searchClient(_ source: SavedSource) throws -> TitleSearch {
+        guard let value = try legacy(source.account, read: true), !value.isEmpty else {
+            throw Failure("The saved \(source.rawValue) key is unavailable.")
+        }
+        switch source {
+        case .trakt: return TitleSearch(.trakt(clientID: value))
+        case .tvdb: return TitleSearch(.tvdb(key: value, pin: try legacy("tvdbSubscriberPIN", read: true)))
+        }
+    }
+
     func save(_ entry: Entry?, for service: String) throws {
         let search = query(service)
         guard let entry else {
@@ -47,6 +86,12 @@ actor ServerKeys {
     }
 }
 
+enum SavedSource: String, CaseIterable, Sendable {
+    case trakt = "Trakt", tvdb = "TheTVDB"
+    var setting: String { self == .trakt ? "traktEnabled" : "tvdbEnabled" }
+    var account: String { self == .trakt ? "traktClientID" : "tvdbAPIKey" }
+}
+
 @MainActor @Observable
 final class Artwork {
     struct Connection {
@@ -60,6 +105,35 @@ final class Artwork {
     private let keys = ServerKeys()
     private var root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("swiftTorrent/Posters", isDirectory: true)
+
+    @ObservationIgnored private lazy var remote = PosterImages(root: root)
+    private var searches = [SavedSource: TitleSearch]()
+
+    func savedSources() async throws -> [SavedSource] {
+        guard !isolated else { return [] }
+        return try await keys.savedSources()
+    }
+
+    func search(_ source: SavedSource, title: String, kind: LibraryKind) async throws -> [MediaMatch] {
+        guard !isolated else { return [] }
+        if searches[source] == nil { searches[source] = try await keys.searchClient(source) }
+        return try await searches[source]?.search(title, kind: kind) ?? []
+    }
+
+    func image(_ request: PosterRequest, refresh: Bool = false) async -> CGImage? {
+        if request.useRemoteFirst, let url = request.posterURL {
+            return await remote.remote(url, refresh: refresh)
+        }
+        if let image = await connections[request.service]?.store.poster(for: request, refresh: refresh) { return image }
+        guard let url = request.posterURL else { return nil }
+        return await remote.remote(url, refresh: refresh)
+    }
+
+    func webImage(_ request: PosterRequest) async -> Data? {
+        if !request.useRemoteFirst, let jpeg = await connections[request.service]?.store.webPoster(request) { return jpeg }
+        guard let url = request.posterURL, let image = await remote.remote(url) else { return nil }
+        return PosterImages.jpeg(image)
+    }
 
     func showCache() {
         do {
@@ -103,8 +177,7 @@ final class Artwork {
     }
 
     func refresh(_ request: PosterRequest) async -> Bool {
-        guard let store = connections[request.service]?.store else { return false }
-        guard await store.poster(for: request, refresh: true) != nil else { return false }
+        guard await image(request, refresh: true) != nil else { return false }
         revisions[request, default: 0] += 1
         return true
     }
@@ -155,7 +228,7 @@ struct Poster: View {
         .onDisappear { loaded = nil }
         .task(id: identity, priority: .utility) {
             if loaded?.identity != identity { loaded = nil }
-            guard let request, let store, let image = await store.poster(for: request), !Task.isCancelled else { return }
+            guard let request, let image = await artwork.image(request), !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
                 loaded = Loaded(identity: identity, image: image)
             }

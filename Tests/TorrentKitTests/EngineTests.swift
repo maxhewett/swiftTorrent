@@ -43,10 +43,15 @@ import Testing
         #expect(rows.first(where: { $0.id == first })?.status == 0)
         let files = try await api.files(second)
         #expect(files.first?.name == "test.mkv")
-        try await api.perform(.boost(true), on: [first])
+        for level in FilePriority.allCases {
+            try await api.perform(.priority([0], level), on: [second])
+            let updated = try await api.files(second)
+            #expect(updated.first?.priority == level.rawValue)
+            #expect(updated.first?.wanted == true)
+        }
         try await api.perform(.start, on: [first])
         let started = try await api.transfers()
-        #expect(started.first(where: { $0.id == first })?.bandwidthPriority == 1)
+        #expect(started.first(where: { $0.id == first })?.bandwidthPriority == 0)
         try await api.perform(.stop, on: [first])
         let stopped = try await api.transfers()
         #expect(stopped.first(where: { $0.id == first })?.status == 0)

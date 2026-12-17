@@ -552,7 +552,6 @@ final class ClientModel {
             case .start: sab.run(.resume(job))
             case .stop: sab.run(.pause(job))
             case .remove: sab.run(.remove(job))
-            case .boost(let high): sab.run(.priority(job, high ? .high : .normal))
             default: break
             }
             return
@@ -572,10 +571,20 @@ final class ClientModel {
     }
 
     func rematch(_ item: Item, to match: MediaMatch) {
-        guard item.transfer.job == nil else { return }
+        guard let library else { error = "Wait for the library to open."; return }
+        let grab = match.grab(key: item.id)
+        if item.transfer.job != nil {
+            Task {
+                do {
+                    try await library.record(grab)
+                    await reloadSAB()
+                } catch { self.error = error.localizedDescription }
+            }
+            return
+        }
         run { api in
             try await api.perform(.category(match.kind.rawValue, existing: item.transfer.labels), on: [item.id])
-            try await self.library?.record(match.grab(key: item.id))
+            try await library.record(grab)
         }
     }
 

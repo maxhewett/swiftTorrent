@@ -36,7 +36,10 @@ public actor Library {
     }
 
     public func record(_ grab: Grab) throws {
-        guard index.grabs[grab.hash] != grab else { return }
+        if let old = index.grabs[grab.hash] {
+            guard old != grab else { return }
+            if old.source.hasPrefix("manual-") && !grab.source.hasPrefix("manual-") { return }
+        }
         var next = index
         next.grabs[grab.hash] = grab
         lastItems.removeAll()

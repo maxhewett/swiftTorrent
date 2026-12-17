@@ -49,16 +49,18 @@ public struct MediaMatch: Sendable, Equatable {
     public let title: String
     public let kind: LibraryKind
     public let year, mediaID: Int?
+    public let posterURL: URL?
     public let ids: [String: String]
     public let seasons, episodes: [Int]
     public var service: MediaService { kind == .tv ? .sonarr : .radarr }
 
     public init(title: String, kind: LibraryKind, year: Int?, mediaID: Int? = nil,
-                ids: [String: String] = [:], seasons: [Int] = [], episodes: [Int] = []) {
+                ids: [String: String] = [:], seasons: [Int] = [], episodes: [Int] = [], posterURL: URL? = nil) {
         self.title = title
         self.kind = kind
         self.year = year
-        self.mediaID = mediaID
+        self.mediaID = mediaID.flatMap { $0 > 0 ? $0 : nil }
+        self.posterURL = posterURL.flatMap(PosterImages.permitted)
         self.ids = ids
         self.seasons = kind == .tv ? seasons : []
         self.episodes = self.seasons.count == 1 ? episodes : []
@@ -67,6 +69,6 @@ public struct MediaMatch: Sendable, Equatable {
     public func grab(key: String) -> Grab {
         Grab(key: key, service: service, mediaID: mediaID, title: title, year: year,
              season: seasons.count == 1 ? seasons.first : nil, episodes: episodes, ids: ids,
-             seasons: seasons, manual: true)
+             seasons: seasons, manual: true, posterURL: posterURL)
     }
 }

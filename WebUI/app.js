@@ -134,7 +134,7 @@ function group(rows){
     const stateName=first.error?'Needs attention':first.state;
     const speed=down||up;
     const subtitle=[items.length>1?items.length+' transfers':first.label || first.year || (size?bytes(size):''),view==='list'&&innerWidth>720?(size?bytes(size):''):speed?bytes(speed)+'/s':duration(first)|| (size?bytes(size):'')];
-    result.push({...first,groupID:id,items,progress,size,down,up,stateName,poster:items.find(r=>r.poster)?.poster,
+    result.push({...first,groupID:id,items,progress,size,down,up,stateName,poster:items.find(r=>r.poster?.includes('~'))?.poster||items.find(r=>r.poster)?.poster,
       subtitle:[...new Set(subtitle.filter(Boolean))].join(' · '),added:Math.max(...items.map(r=>r.added))});
   }
   const compare=(a,b)=>{
@@ -541,7 +541,7 @@ async function execute(payload,success) {
 
       const button=cards.get(item?.series||item?.id)?.querySelector('.control');
       if(button){button.classList.remove('changed');requestAnimationFrame(()=>button.classList.add('changed'))}
-      toast(({pause:'Paused',resume:'Resumed',boost:'High priority',normal:'Normal priority',first:'Moved to top'})[payload.action]+' · '+item.title);
+      toast(({pause:'Paused',resume:'Resumed',high:'High priority',normal:'Normal priority',first:'Moved to top'})[payload.action]+' · '+item.title);
     }
   }catch(error){toast(error.message)}
   finally{
@@ -565,7 +565,7 @@ $('sabQueue').onclick=()=>{
   confirm(verb+' the Usenet queue?','This affects every job on the connected SABnzbd server, including hidden jobs.',verb+' queue',{action:verb.toLowerCase()+'Queue'});
 };
 function episode(r,multiple){
-  const op=r.paused?'resume':'pause', priority=r.priority>0?'normal':'boost';
+  const op=r.paused?'resume':'pause', priority=r.priority>0?'normal':'high';
   const desc=[r.error||r.state,pct(r.progress),r.size?bytes(r.size):'',r.down||r.up?bytes(r.down||r.up)+'/s':'',duration(r)].filter(Boolean);
   const disable=blocked(r)?' disabled':'';
   return '<section class="episode" data-id="'+escape(r.id)+'" style="--progress:'+r.progress+';--status:'+(r.status===6?'var(--mint)':'var(--blue)')+'">'+
@@ -573,9 +573,50 @@ function episode(r,multiple){
     '<button class="icon" data-action="'+op+'" aria-label="'+(r.paused?'Resume':'Pause')+' '+escape(r.title)+'"'+disable+'>'+icon(op)+'</button></div>'+
     '<p>'+escape(desc.join(' · '))+'</p><span class="progress"></span><details '+(multiple?'':'open')+'><summary>Details and actions</summary>'+
     '<p>'+escape(r.name)+'</p><p>'+escape([kindNames[r.kind],r.usenet?'Usenet':r.peers+' peers',!r.usenet&&r.ratio>=0?'Ratio '+r.ratio.toFixed(2):'',r.left>0?bytes(r.left)+' left':''].filter(Boolean).join(' · '))+'</p>'+
-    '<div class="actions"><button data-action="'+priority+'"'+disable+'>'+(r.priority>0?'Normal priority':'Boost priority')+'</button>'+
-    (r.usenet?'<button data-action="first"'+disable+'>Move to top</button>':'')+
-    '<button class="danger" data-action="remove"'+disable+'>Remove…</button></div></details></section>';
+    '<div class="actions">'+(r.usenet?
+      '<button data-action="'+priority+'"'+disable+'>'+(r.priority>0?'Normal priority':'High priority')+'</button><button data-action="first"'+disable+'>Move to top</button>':
+      '<button data-action="files" aria-expanded="false"'+disable+'>Files</button>')+
+    '<button class="danger" data-action="remove"'+disable+'>Remove…</button></div><div class="fileList" hidden></div></details></section>';
+}
+// Fetch individual files only on demand. Queue polling leaves this panel intact.
+async function toggleFiles(button,id){
+  const panel=button.closest('details').querySelector('.fileList');
+  const open=panel.hidden;
+  panel.hidden=!open;
+  button.setAttribute('aria-expanded',String(open));
+  button.textContent=open?'Hide files':'Files';
+  if(!open)return;
+  const load=Symbol();
+  panel.load=load;
+  panel.textContent='Loading files…';
+  try{
+    const response=await request({action:'files',id});
+    if(!response||!panel.isConnected||panel.load!==load)return;
+    const files=JSON.parse(response);
+    panel.textContent=files.length?'':'Waiting for files…';
+    for(const file of files){
+      const row=document.createElement('label');
+      const name=document.createElement('span');
+      name.textContent=file.name;
+      row.append(name);
+      if(file.wanted){
+        const select=document.createElement('select');
+        select.setAttribute('aria-label','Priority for '+file.name);
+        for(const [value,label] of [[1,'High'],[0,'Normal'],[-1,'Low']])select.add(new Option(label,value));
+        select.value=String(file.priority);
+        select.onchange=async()=>{
+          select.disabled=true;
+          const priority=Number(select.value);
+          try{
+            if(await request({action:'filePriority',id,index:file.id,priority}))file.priority=priority;
+          }catch(error){toast(error.message)}
+          finally{select.value=String(file.priority);select.disabled=false}
+        };
+        row.append(select);
+      }else row.append('Skipped');
+      panel.append(row);
+    }
+  }catch(error){if(panel.load===load)panel.textContent=error.message}
 }
 function showGroup(id){
   const g=groups.get(id);
@@ -694,6 +735,7 @@ $('info').onclick=e=>{
   if(!button)return;
   const id=button.closest('.episode').dataset.id;
   const action=button.dataset.action;
+  if(action==='files')return toggleFiles(button,id);
   if(action==='remove')confirm('Remove transfer?',state.rows.find(r=>r.id===id).name+' will leave the queue. Downloaded files stay on disk.','Remove',{action,id});
   else execute({action,id});
 };

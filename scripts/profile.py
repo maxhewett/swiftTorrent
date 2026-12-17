@@ -257,8 +257,13 @@ def profile(app, root, seed):
     assert row["paused"]
     if seed.art_hits:
         assert dashboard("/api/poster/" + target).startswith(b"\xff\xd8")
-    dashboard("/api/action", dict(action="boost", id=target))
-    dashboard("/api/action", dict(action="normal", id=target))
+    def current_files():
+        return json.loads(dashboard("/api/action", dict(action="files", id=target)))
+    assert current_files()[0]["wanted"]
+    for level in (-1, 1, 0):
+        dashboard("/api/action", dict(action="filePriority", id=target, index=0, priority=level))
+        assert current_files()[0]["priority"] == level
+    print("Verified per-file Low, High and Normal priority", flush=True)
     dashboard("/api/action", dict(action="resume", id=target))
     print("Verified bundled dashboard, access controls, queue and transfer actions", flush=True)
     def progress():

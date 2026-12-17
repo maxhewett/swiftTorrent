@@ -485,3 +485,7 @@ dialog[open]:not(#detail) { max-height:min(calc(100dvh - var(--top) - 12px),var(
   .gallery .open:hover .cover,.gallery .open:hover img,button:active:not(:disabled) { transform:none }
 }
 html.reduced button:active:not(:disabled) { transform:none }
+
+#detail .fileList label { display:flex; margin:0; gap:12px; align-items:center; padding:8px 0; font-size:.88rem; border-bottom:1px solid var(--edge) }
+.fileList span { flex:1; min-width:0; overflow-wrap:anywhere }
+#detail .fileList select { appearance:none; width:auto; min-width:100px; min-height:44px; margin:0; padding:0 28px 0 12px; font-size:1rem; background:linear-gradient(45deg,transparent 50%,var(--soft) 50%) right 16px center/6px 6px no-repeat,linear-gradient(135deg,var(--soft) 50%,transparent 50%) right 10px center/6px 6px no-repeat var(--hover) }

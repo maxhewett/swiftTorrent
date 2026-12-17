@@ -77,7 +77,7 @@ struct PosterSetup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Connect your media servers to match transfers, search titles and show artwork.")
+            Text("Connect Sonarr for TV shows and Radarr for movies. Use Match Title in the inspector to search for titles outside your library.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SettingsGroup("Artwork sources") {
                 ServiceRow(service: .sonarr, artwork: artwork)

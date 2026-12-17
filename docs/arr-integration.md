@@ -26,13 +26,19 @@ The RPC listener and the separate metadata listener bind to IPv4 loopback. A con
 2. Copy the service’s API key from its **Settings → General → Security** page. Paste it in the secure field and choose **Test & Connect**. Use HTTPS outside loopback. The URL and key are stored together in macOS Keychain after the service identifies itself.
 3. For new grabs, replace any copied scripts with the bundled versions or use the JSON On Grab webhook. These include the service’s own series or movie ID. An older callback with a TVDB or TMDB ID can also resolve a poster from that service’s library.
 
-For a TV or movie transfer without a usable ID, swiftTorrent checks up to 1,000 queue entries for an exact download ID. It reuses matches after the import leaves the queue. An item already gone from the queue with no saved match may keep the local illustration. The app never searches external image sites or guesses by filename.
+For a TV or movie transfer without a usable ID, swiftTorrent checks up to 1,000 queue entries for an exact download ID. It reuses matches after the import leaves the queue. An item already gone from the queue with no saved match may keep the local illustration. For these transfers, choose **Match Title…** in the inspector.
+
+**Search** submits the title to the selected provider. [Sonarr series lookup](https://github.com/Sonarr/Sonarr/blob/develop/src/Sonarr.Api.V3/Series/SeriesLookupController.cs) and [Radarr movie lookup](https://github.com/Radarr/Radarr/blob/develop/src/Radarr.Api.V3/Movies/MovieLookupController.cs) can query their upstream catalogues. Selecting a result does not add or monitor anything on the server. Choose **My Sonarr library** or **My Radarr library** to fetch your existing library and search it on the Mac. The local catalogue stays in memory for five minutes.
+
+For previous installations, the search menu also checks for enabled Trakt and TheTVDB accounts. It reads the original Keychain entries when you search, including an optional TVDB subscriber PIN. Older preferences are a fallback for missing entries. These accounts are optional. The app does not copy keys to the server or include them in poster requests to image hosts.
+
+Library posters come from the connected service. Lookup results can also include links to artwork on TheTVDB, TMDB or Trakt. swiftTorrent downloads those thumbnails over HTTPS, checks the hostname and caches a local copy. A saved match retains the poster reference across launches.
 
 The app requests the service’s 500-pixel poster on demand. Episodes of the same series share a cache entry. It writes downsampled JPEGs under `~/Library/Caches/swiftTorrent/Posters`, with an 8 MiB decoded image cache per service and periodic disk trimming to 64 MiB per server. After seven days, loading the artwork tries a refresh and falls back to the saved image if the server is unavailable. Right-click a transfer and choose **Refresh Poster** to retry sooner.
 
 To change an address or key, open the menu beside **Test** and choose **Edit Connection…**. The old connection stays active until the new one passes its test.
 
-**Disconnect** removes the connection from Keychain and returns to local illustrations. It leaves cached files on disk. To clear all saved artwork and matches, quit swiftTorrent and remove only the Posters cache directory above.
+**Disconnect** removes the server connection from Keychain. Manually selected artwork from an image host can still display. To clear cached images and automatic ID mappings, quit swiftTorrent and remove the Posters cache directory above. This leaves manual title matches intact.
 
 ## Usenet and the shared queue
 

@@ -10,15 +10,32 @@ public enum MediaService: String, CaseIterable, Codable, Sendable {
 
 public struct PosterRequest: Hashable, Sendable {
     public let service: MediaService
-    enum Match: Hashable, Sendable { case local(Int), external(Int), download(String) }
+    enum Match: Hashable, Sendable { case local(Int), external(Int), download(String), artwork }
     let match: Match
+    public let posterURL: URL?
+    public var useRemoteFirst: Bool {
+        if case .local = match { return false }
+        return posterURL != nil
+    }
 
     public init(service: MediaService, localID: Int) {
         self.service = service
         match = .local(localID)
+        posterURL = nil
+    }
+
+    public init?(_ result: MediaMatch) {
+        service = result.service
+        posterURL = result.posterURL
+        if let id = result.mediaID { match = .local(id) }
+        else if let id = result.ids[service == .sonarr ? "tvdbid" : "tmdbid"].flatMap(Int.init), id > 0 {
+            match = .external(id)
+        } else if posterURL != nil { match = .artwork }
+        else { return nil }
     }
 
     public init?(_ item: Item) {
+        posterURL = item.grab?.posterURL
         switch item.grab?.kind ?? item.kind {
         case .movie: service = .radarr
         case .tv: service = .sonarr
@@ -29,7 +46,9 @@ public struct PosterRequest: Hashable, Sendable {
         } else if let value = item.grab?.ids[service == .sonarr ? "tvdbid" : "tmdbid"], let id = Int(value), id > 0 {
             match = .external(id)
         } else {
-            match = .download(item.id)
+            if posterURL != nil { match = .artwork }
+            else if item.grab?.source.hasPrefix("manual-") == true { return nil }
+            else { match = .download(item.id) }
         }
     }
 }
@@ -82,21 +101,21 @@ public actor PosterStore {
     private let server: MediaServer
     private let directory: URL
     private let fetch: Fetch
-    private let images = NSCache<NSNumber, CGImage>()
+    private let images: PosterImages
     private var mapping: [String: Int] = [:]
     private var loadedMapping = false
     private var queueExpires = Date.distantPast
     private var queueTask: Task<QueueMatches, Error>?
     private var recent = QueueMatches()
     private var lookupTasks: [Int: Task<Int?, Error>] = [:]
-    private var artworkTasks: [Int: Task<CGImage?, Never>] = [:]
     private var misses: [PosterRequest.Match: Date] = [:]
-    private var refreshAfter: [Int: Date] = [:]
-    private var nextTrim = Date.distantPast
-    private static let week: TimeInterval = 7 * 86400
     fileprivate static let maxBytes = 8 * 1024 * 1024
 
     public init(server: MediaServer, root: URL) {
+        self.init(server: server, root: root, fetch: Self.transport())
+    }
+
+    static func transport() -> Fetch {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -104,7 +123,7 @@ public actor PosterStore {
         config.httpMaximumConnectionsPerHost = 2
         config.timeoutIntervalForResource = 15
         let session = URLSession(configuration: config, delegate: LocalImages(), delegateQueue: nil)
-        self.init(server: server, root: root) { request in
+        return { request in
             let (temporary, response) = try await session.download(for: request)
             defer { try? FileManager.default.removeItem(at: temporary) }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -124,8 +143,38 @@ public actor PosterStore {
         let digest = SHA256.hash(data: Data(namespace.utf8)).map { String(format: "%02x", $0) }.joined()
         directory = root.appendingPathComponent(digest, isDirectory: true)
         self.fetch = fetch
-        images.totalCostLimit = 8 * 1024 * 1024
-        images.countLimit = 48
+        images = PosterImages(directory: directory, fetch: fetch)
+    }
+
+    /// An explicit title search includes titles the user hasn't added to *arr.
+    /// Do not send magnet links, hashes, or file paths in this request.
+    public func lookup(_ title: String) async throws -> [MediaMatch] {
+        let term = try SearchTerm.clean(title)
+        let tv = server.service == .sonarr
+        let request = server.request(tv ? "series/lookup" : "movie/lookup",
+                                     query: [.init(name: "term", value: term)])
+        let data = try await fetch(request)
+        struct Record: Decodable {
+            struct Image: Decodable { let coverType, remoteUrl, url: String? }
+            let title: String?
+            let id, year, tvdbId, tmdbId: Int?
+            let imdbId, remotePoster: String?
+            let images: [Image]?
+        }
+        let rows = try JSONDecoder().decode([Record].self, from: data)
+        return rows.prefix(20).compactMap { row in
+            guard let title = row.title, !title.isEmpty else { return nil }
+            var ids = [String:String]()
+            if let id = row.tvdbId, tv, id > 0 { ids["tvdbid"] = String(id) }
+            if let id = row.tmdbId, id > 0 { ids["tmdbid"] = String(id) }
+            ids["imdbid"] = row.imdbId
+            let poster = row.images?.first { $0.coverType?.lowercased() == "poster" }
+            let link = [row.remotePoster, poster?.remoteUrl, poster?.url].compactMap { value in
+                value.flatMap { URL(string: $0) }.flatMap(PosterImages.permitted)
+            }.first
+            return MediaMatch(title: title, kind: tv ? .tv : .movie, year: row.year.flatMap { $0 > 0 ? $0 : nil },
+                              mediaID: row.id, ids: ids, posterURL: link)
+        }
     }
 
     private var catalogue: (Date, [MediaMatch])?
@@ -172,31 +221,13 @@ public actor PosterStore {
             return nil
         }
         guard !Task.isCancelled else { return nil }
-        if !refresh, let image = images.object(forKey: NSNumber(value: id)), refreshAfter[id, default: .distantPast] > Date() {
-            return image
-        }
-        if let task = artworkTasks[id] { return await task.value }
-        if !refresh, let retry = misses[.local(id)], retry > Date() { return nil }
-        let task = Task(priority: .utility) { await self.load(id, refresh: refresh) }
-        artworkTasks[id] = task
-        let result = await task.value
-        artworkTasks[id] = nil
-        if let result {
-            misses[.local(id)] = nil
-            images.setObject(result, forKey: NSNumber(value: id), cost: result.bytesPerRow * result.height)
-        } else {
-            misses[.local(id)] = Date().addingTimeInterval(300)
-        }
-        return result
+        return await images.image(key: String(id), request: server.request("mediacover/\(id)/poster-500.jpg"), refresh: refresh)
     }
 
     public func webPoster(_ request: PosterRequest) async -> Data? {
         guard let image = await poster(for: request), let id = try? await resolve(request.match) else { return nil }
         if let data = try? Data(contentsOf: directory.appendingPathComponent("\(id).jpg")) { return data }
-        let data = NSMutableData()
-        guard let out = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
-        return CGImageDestinationFinalize(out) ? data as Data : nil
+        return PosterImages.jpeg(image)
     }
 
     private func resolve(_ match: PosterRequest.Match) async throws -> Int? {
@@ -204,6 +235,7 @@ public actor PosterStore {
         readMapping()
         let key: String
         switch match {
+        case .artwork: return nil
         case .local(let id): return id
         case .external(let external):
             key = "external-\(external)"
@@ -318,7 +350,75 @@ public actor PosterStore {
         return result
     }
 
-    private func load(_ id: Int, refresh: Bool) async -> CGImage? {
+}
+
+/// A common, bounded image cache. Only the local store can supply authenticated
+/// requests. Lookup artwork always uses a fresh request without credentials.
+public actor PosterImages {
+    private let directory: URL
+    private let fetch: PosterStore.Fetch
+    private let images = NSCache<NSString, CGImage>()
+    private var tasks: [String: Task<CGImage?, Never>] = [:]
+    private var refreshAfter: [String: Date] = [:]
+    private var misses: [String: Date] = [:]
+    private var nextTrim = Date.distantPast
+    private static let week: TimeInterval = 7 * 86400
+
+    public init(root: URL) {
+        self.init(directory: root.appendingPathComponent("Lookup"), fetch: PosterStore.transport())
+    }
+
+    init(directory: URL, fetch: @escaping PosterStore.Fetch) {
+        self.directory = directory
+        self.fetch = fetch
+        images.totalCostLimit = 8 * 1024 * 1024
+        images.countLimit = 48
+    }
+
+    static func permitted(_ url: URL) -> URL? {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+              url.port == nil, url.query == nil, url.fragment == nil, !url.path.isEmpty,
+              let host = url.host?.lowercased(),
+              ["image.tmdb.org", "artworks.thetvdb.com", "thetvdb.com", "www.thetvdb.com",
+               "artworks-static.thetvdb.com", "walter.trakt.tv", "walter-r2.trakt.tv"].contains(host)
+        else { return nil }
+        return url
+    }
+
+    public func remote(_ url: URL, refresh: Bool = false) async -> CGImage? {
+        guard Self.permitted(url) != nil else { return nil }
+        let key = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        return await image(key: key, request: URLRequest(url: url, timeoutInterval: 8), refresh: refresh)
+    }
+
+    fileprivate func image(key: String, request: URLRequest, refresh: Bool) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        if !refresh, let image = images.object(forKey: key as NSString), refreshAfter[key, default: .distantPast] > Date() {
+            return image
+        }
+        if let task = tasks[key] { return await task.value }
+        if !refresh, let retry = misses[key], retry > Date() { return nil }
+        let task = Task(priority: .utility) { await self.load(key, request: request, refresh: refresh) }
+        tasks[key] = task
+        let result = await task.value
+        tasks[key] = nil
+        if let result {
+            misses[key] = nil
+            images.setObject(result, forKey: key as NSString, cost: result.bytesPerRow * result.height)
+        } else {
+            misses[key] = Date().addingTimeInterval(300)
+        }
+        return result
+    }
+
+    public static func jpeg(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let out = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.83] as CFDictionary)
+        return CGImageDestinationFinalize(out) ? data as Data : nil
+    }
+
+    private func load(_ id: String, request: URLRequest, refresh: Bool) async -> CGImage? {
         let file = directory.appendingPathComponent("\(id).jpg")
         let cached = (try? Data(contentsOf: file)).flatMap(Self.thumbnail)
         let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -327,15 +427,11 @@ public actor PosterStore {
             return cached
         }
         do {
-            let data = try await fetch(server.request("mediacover/\(id)/poster-500.jpg"))
+            let data = try await fetch(request)
             guard let image = Self.thumbnail(data) else { throw Failure("Invalid poster.") }
             refreshAfter[id] = Date().addingTimeInterval(Self.week)
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let jpeg = NSMutableData()
-            if let output = CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil) {
-                CGImageDestinationAddImage(output, image, [kCGImageDestinationLossyCompressionQuality: 0.83] as CFDictionary)
-                if CGImageDestinationFinalize(output) { try? (jpeg as Data).write(to: file, options: .atomic) }
-            }
+            if let jpeg = Self.jpeg(image) { try? jpeg.write(to: file, options: .atomic) }
             trimIfNeeded()
             return image
         } catch {
@@ -345,7 +441,7 @@ public actor PosterStore {
     }
 
     static func thumbnail(_ data: Data) -> CGImage? {
-        guard data.count <= maxBytes, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard data.count <= PosterStore.maxBytes, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString:Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: 480, kCGImageSourceShouldCacheImmediately: true
@@ -356,6 +452,8 @@ public actor PosterStore {
     private func trimIfNeeded() {
         guard nextTrim < Date() else { return }
         nextTrim = Date().addingTimeInterval(3600)
+        refreshAfter = refreshAfter.filter { $0.value > Date() }
+        misses = misses.filter { $0.value > Date() }
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }

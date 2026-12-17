@@ -65,7 +65,26 @@ public struct Transfer: Decodable, Identifiable, Equatable, Sendable {
     ]
 }
 
-public struct PayloadFile: Identifiable, Sendable, Equatable {
+public enum FilePriority: Int, CaseIterable, Sendable {
+    case high = 1, normal = 0, low = -1
+    public var label: String {
+        switch self {
+        case .high: "High"
+        case .normal: "Normal"
+        case .low: "Low"
+        }
+    }
+
+    var field: String {
+        switch self {
+        case .high: "priority_high"
+        case .normal: "priority_normal"
+        case .low: "priority_low"
+        }
+    }
+}
+
+public struct PayloadFile: Identifiable, Sendable, Equatable, Encodable {
     public let id: Int
     public let name: String
     public let length, done: Int64
@@ -79,8 +98,8 @@ public struct Failure: LocalizedError, Sendable {
 }
 
 public enum Command: Sendable {
-    case start, stop, remove, boost(Bool), category(String, existing: [String])
-    case wanted([Int], Bool), priority([Int], Bool), relocate(String)
+    case start, stop, remove, category(String, existing: [String])
+    case wanted([Int], Bool), priority([Int], FilePriority), relocate(String)
 }
 
 public struct SessionInfo: Decodable, Sendable {
@@ -228,16 +247,16 @@ public actor Transmission {
         case .remove:
             method = "torrent_remove"
             args["delete_local_data"] = false
-        case .boost(let on): args["bandwidth_priority"] = on ? 1 : 0
         case .category(let category, let labels):
             let remaining = labels.filter { LibraryKind.match($0) == nil }
             args["labels"] = category.isEmpty ? remaining : remaining + [category]
         case .wanted(let indices, let wanted):
             guard !indices.isEmpty else { return }
             args[wanted ? "files_wanted" : "files_unwanted"] = indices
-        case .priority(let indices, let high):
+        case .priority(let indices, let level):
             guard !indices.isEmpty else { return }
-            args[high ? "priority_high" : "priority_normal"] = indices
+            guard indices.allSatisfy({ $0 >= 0 }) else { throw Failure("Invalid file index.") }
+            args[level.field] = indices
         case .relocate(let destination):
             method = "torrent_set_location"
             args["location"] = destination

@@ -84,7 +84,9 @@ public struct Series: Identifiable, Sendable {
             return Season(id: "\(id)/\(number ?? -1)", number: number, items: ordered)
         }.sorted { ($0.number ?? .max) < ($1.number ?? .max) }
         seasons = sections
-        cover = sections[0].items[0]
+        let ordered = sections.lazy.flatMap(\.items)
+        cover = ordered.first { $0.grab?.posterURL != nil } ??
+            ordered.first { $0.grab?.mediaID != nil } ?? sections[0].items[0]
         var total = 0.0, done = 0.0
         var down: Int64 = 0, up: Int64 = 0
         for row in items {

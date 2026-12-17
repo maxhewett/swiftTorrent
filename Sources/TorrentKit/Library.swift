@@ -33,16 +33,18 @@ public struct Grab: Codable, Sendable, Equatable {
     public let hash, source, title: String
     public let year, season: Int?
     public let mediaID: Int?
+    public let posterURL: URL?
     public let episodes: [Int]
     public let seasonNumbers: [Int]?
     public let ids: [String: String]
     public var kind: LibraryKind { source == "sonarr" || source == "manual-tv" ? .tv : .movie }
 
     init(key: String, service: MediaService, mediaID: Int?, title: String, year: Int?,
-         season: Int?, episodes: [Int], ids: [String: String], seasons: [Int]? = nil, manual: Bool = false) {
+         season: Int?, episodes: [Int], ids: [String: String], seasons: [Int]? = nil, manual: Bool = false, posterURL: URL? = nil) {
         hash = key
         source = manual ? (service == .sonarr ? "manual-tv" : "manual-movie") : service.rawValue.lowercased()
         self.mediaID = mediaID
+        self.posterURL = posterURL
         self.title = title
         self.year = year
         self.season = season
@@ -52,6 +54,7 @@ public struct Grab: Codable, Sendable, Equatable {
     }
 
     public init(body: Data) throws {
+        posterURL = nil
         var fields: [String: String] = [:]
         if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
             for (key, value) in json where value is String || value is NSNumber {

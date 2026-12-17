@@ -20,16 +20,14 @@ struct Inspector: View {
                 SourceMark(item.transfer)
                 if item.transfer.job != nil { Text("· SABnzbd").font(.caption) }
                 Spacer()
-                if item.transfer.job == nil {
-                    Button(item.grab == nil ? "Match Title…" : "Edit Match…") { matching = true }
-                        .buttonStyle(.link)
-                        .sheet(isPresented: $matching) {
-                            MatchEditor(model: model, name: item.transfer.name,
-                                        initial: item.kind == .other ? nil : MediaMatch(item)) {
-                                model.rematch(item, to: $0)
-                            }
+                Button(item.grab == nil ? "Match Title…" : "Edit Match…") { matching = true }
+                    .buttonStyle(.link)
+                    .sheet(isPresented: $matching) {
+                        MatchEditor(model: model, name: item.transfer.name,
+                                    initial: item.kind == .other ? nil : MediaMatch(item)) {
+                            model.rematch(item, to: $0)
                         }
-                }
+                    }
                 Button("Close", systemImage: "xmark.circle.fill", action: close)
                     .labelStyle(.iconOnly).buttonStyle(.plain).frame(width: 22, height: 26).foregroundStyle(Color.supporting).help("Hide transfer details")
             }.padding(.horizontal, 18).frame(height: 34)
@@ -159,13 +157,6 @@ struct Inspector: View {
                     ForEach(LibraryKind.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.labelsHidden().controlSize(.small)
             }
-            HStack {
-                Text("Boost priority").foregroundStyle(Color.supporting)
-                Spacer()
-                Toggle("Boost priority", isOn: Binding(get: { t.bandwidthPriority > 0 }, set: {
-                    model.command(.boost($0), item: item)
-                })).labelsHidden().toggleStyle(.switch).controlSize(.small)
-            }
             Divider()
             Button {
                 NSWorkspace.shared.open(URL(fileURLWithPath: t.downloadDir))
@@ -242,7 +233,16 @@ private struct TorrentFiles: View {
                     }
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
-                    Menu("File Selection") {
+                    Menu("File Options") {
+                        Menu(query.isEmpty ? "Priority for Selected Files" : "Priority for Selected Matches") {
+                            ForEach(FilePriority.allCases, id: \.self) { level in
+                                Button(level.label) {
+                                    let ids = matches.filter { $0.wanted && $0.priority != level.rawValue }.map(\.id)
+                                    if !ids.isEmpty { model.changeFiles(.priority(ids, level), item: item) }
+                                }
+                            }
+                        }.disabled(!matches.contains(where: \.wanted))
+                        Divider()
                         if !query.isEmpty {
                             Button("Download Matches (\(matches.count))") { change(matches, wanted: true) }.disabled(matches.isEmpty)
                             Button("Skip Matches (\(matches.count))") { change(matches, wanted: false) }.disabled(matches.isEmpty)
@@ -264,9 +264,9 @@ private struct TorrentFiles: View {
                                 Button("Skip") { change(group, wanted: false) }
                             }
                         }
-                    }.fixedSize().accessibilityLabel("Select files by type").help("Select or skip files by type, search or all at once")
+                    }.fixedSize().accessibilityLabel("File options").help("Change priority or select files by type, search or all at once")
                 }
-                Text(selected.isEmpty ? "Select files, then resume the torrent." : "Uncheck to skip. Files already on disk are kept.")
+                Text(selected.isEmpty ? "Select files, then resume the torrent." : "Uncheck to skip. High priority files download first.")
                     .font(.callout).foregroundStyle(Color.supporting)
                     .fixedSize(horizontal: false, vertical: true).padding(.vertical, 11)
                 if files.count >= 6 {
@@ -309,7 +309,7 @@ private struct TorrentFiles: View {
         return HStack(alignment: .top, spacing: 8) {
             Toggle(isOn: Binding(get: { file.wanted }, set: { change([file], wanted: $0) })) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name.lastPathComponent).font(.callout.weight(.medium)).lineLimit(2)
+                    Text(name.lastPathComponent).font(.callout.weight(.medium)).lineLimit(1)
                         .truncationMode(.middle)
                     if !folder.isEmpty && folder != item.transfer.name {
                         Text(folder).font(.caption).lineLimit(1).truncationMode(.middle)
@@ -324,15 +324,16 @@ private struct TorrentFiles: View {
             }
             .toggleStyle(.checkbox)
             .help(file.wanted ? "Skip \(file.name)" : "Download \(file.name)")
-            Button {
-                model.changeFiles(.priority([file.id], file.priority <= 0), item: item)
-            } label: {
-                Image(systemName: file.priority > 0 ? "star.fill" : "star")
-                    .foregroundStyle(file.priority > 0 ? Color.orange : .supporting)
-                    .frame(width: 24, height: 24).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(!file.wanted)
-                .accessibilityLabel(file.priority > 0 ? "Normal priority" : "Prioritize file")
-                .help(file.priority > 0 ? "Normal priority" : "Prioritize file")
+            if file.wanted {
+                Picker("Priority", selection: Binding(
+                    get: { FilePriority(rawValue: file.priority) ?? .normal },
+                    set: { model.changeFiles(.priority([file.id], $0), item: item) }
+                )) {
+                    ForEach(FilePriority.allCases, id: \.self) { Text($0.label).tag($0) }
+                }.labelsHidden().controlSize(.small).frame(width: 78)
+                    .accessibilityLabel("Priority for \(name.lastPathComponent)")
+                    .help("Download high priority files first within this torrent")
+            }
         }.padding(.vertical, 12)
     }
 }

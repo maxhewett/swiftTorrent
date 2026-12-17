@@ -122,9 +122,6 @@ struct QueueRow: View, Equatable {
                 Poster(item: item, width: 36, artwork: model.artwork)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 5) {
-                        if t.bandwidthPriority > 0 {
-                            Image(systemName: "bolt.fill").font(.caption).foregroundStyle(.orange).help("Boosted")
-                        }
                         Text(item.title).font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color.primary).help(t.name)
                     }

@@ -13,7 +13,7 @@ The Dock icon shows download and upload speeds and a badge with the number of ac
 
 ## Choose torrent files
 
-Select a torrent and open **Files** in the inspector, or right-click a transfer and choose **Choose Files…**. Uncheck a file to skip it. Use **File Selection** to change a whole file type or all matching search results. The search includes folder names so you can find a season in a large pack. The star boosts an individual file’s priority. Skipping keeps any data already on disk.
+Select a torrent and open **Files** in the inspector, or right-click a transfer and choose **Choose Files…**. Uncheck a file to skip it. Use **File Options** to change a whole file type or all matching search results. The search includes folder names so you can find a season in a large pack. Set **High**, **Normal** or **Low** beside each selected file. **File Options → Priority for Selected Matches** updates only checked files in the current search. On the web, open a torrent’s **Details and actions → Files** to set individual priorities. Higher priority asks Transmission to favour those files within that torrent. Skipping keeps any data already on disk.
 
 In **Add Torrent**, select **Choose files before downloading** to review a torrent file while it’s paused. A paused magnet must be resumed to fetch its file list.
 
@@ -55,7 +55,13 @@ Choose **Settings → Sonarr & Radarr** and test each service using its server U
 
 When multiple TV transfers match, the gallery shows one poster per series. Select its poster to focus on a single series. **Back to Transfers** or Escape takes you back to its place in the gallery. In the list, select the show row to expand its seasons inline. Click a season to collapse it. Select an episode to inspect that transfer, or use its pause button and context menu directly. Season packs and multi-episode releases remain single transfers. Progress is weighted by known download sizes. The sidebar counts individual transfers.
 
-Open, drop or paste a magnet link in **Add Torrent**. The preview reads the display name when available. Choose **Match Title…** to enter a title and year, reuse a match from your queue or search a connected Sonarr or Radarr library. Library search fetches the configured server’s catalogue on demand and filters it locally, with a five-minute cache. Use comma-separated season numbers for packs and leave episodes blank. After adding, use **Match Title…** or **Edit Match…** in the inspector, including for magnets without names. This changes local metadata and the category. It does not rename the torrent payload or move an earlier import.
+Open, drop or paste a magnet link in **Add Torrent**. Choose **Match Title…** to search by title or reuse a match from the queue. You can also open **Match Title…** or **Edit Match…** in the inspector for a torrent or SABnzbd job.
+
+1. Choose **TV show** or **Movie** and enter the title. Choose Sonarr or Radarr for a full lookup, including titles outside your library. **My Sonarr library** and **My Radarr library** restrict results to existing entries.
+2. Press **Search**, select a result by its poster and year, then choose **Use Match**. For a season pack, enter comma-separated season numbers and leave Episodes empty. **Save Title Only** stores a custom title without a poster.
+3. The match updates local metadata and the torrent category. Existing imports, original filenames and SABnzbd categories stay in place. Manual decisions take precedence over later grab callbacks.
+
+Enabled Trakt and TheTVDB credentials saved in earlier versions also appear as search options on this Mac. See [title search and artwork](docs/arr-integration.md#connect-posters) for details about requests and caching.
 
 Matching uses TVDB IDs, then Sonarr IDs, then the title and year for manually added releases. Different IDs and missing metadata can leave some releases separate. The first matching transfer determines the series position in the current sort. Seasons and episodes use numerical order.
 

@@ -146,3 +146,87 @@ private func endpoint(_ service: MediaService = .sonarr) throws -> MediaServer {
     #expect(await network.paths.count == 3)
     await #expect(throws: Failure.self) { try await other.test() }
 }
+
+@Test func manualLookupPreservesExternalArtworkAndOverridesLateGrabs() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let store = PosterStore(server: try endpoint(), root: root) { request in
+        let url = try #require(request.url)
+        #expect(url.path == "/media/Sonarr/api/v3/series/lookup")
+        #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [.init(name: "term", value: "A & B")])
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "sample-key")
+        return Data(#"[{"id":0,"tvdbId":42,"title":"A & B","year":2022,"remotePoster":"https://artworks.thetvdb.com/banners/series/42/poster.jpg"}]"#.utf8)
+    }
+    let match = try #require(try await store.lookup(" A & B ").first)
+    #expect(match.mediaID == nil && match.ids["tvdbid"] == "42")
+    #expect(match.posterURL?.host == "artworks.thetvdb.com")
+    let transfer = try fixture("a.S02E01.mkv")
+    let database = try Library(root: root)
+    try await database.record(match.grab(key: transfer.id))
+    try await database.record(Grab(body: Data("downloadId=\(transfer.id)&source=sonarr&title=Wrong&mediaId=32".utf8)))
+    let restored = try Library(root: root)
+    let item = try #require(await restored.items([transfer]).first)
+    #expect(item.title == "A & B")
+    #expect(PosterRequest(item) == PosterRequest(match))
+    #expect(PosterRequest(item)?.useRemoteFirst == true)
+    await #expect(throws: Failure.self) { try await store.lookup("magnet:?xt=urn:btih:abc") }
+}
+
+@Test func movieLookupUsesLibraryIDFirstAndIgnoresUntrustedImages() async throws {
+    let store = PosterStore(server: try endpoint(.radarr), root: FileManager.default.temporaryDirectory) { request in
+        #expect(request.url?.path.hasSuffix("/movie/lookup") == true)
+        return Data(#"[{"title":"Film","id":21,"tmdbId":592,"images":[{"coverType":"poster","remoteUrl":"https://image.tmdb.org/t/p/original/film.jpg"}]},{"title":"Bad","remotePoster":"https://image.tmdb.org.invalid/file.jpg"}]"#.utf8)
+    }
+    let rows = try await store.lookup("Film")
+    try #require(rows.count == 2)
+    #expect(rows[0].ids["tmdbid"] == "592" && rows[0].posterURL != nil)
+    #expect(PosterRequest(rows[0])?.match == .local(21))
+    #expect(PosterRequest(rows[0])?.useRemoteFirst == false)
+    #expect(rows[1].posterURL == nil)
+}
+
+@Test func remoteArtworkIsCredentialFreeBoundedAndCached() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let data = try picture()
+    let images = PosterImages(directory: root) { request in
+        #expect(request.allHTTPHeaderFields?.isEmpty != false)
+        #expect(request.url?.host == "image.tmdb.org")
+        return data
+    }
+    for invalid in ["http://image.tmdb.org/test", "https://localhost:9091/image", "https://image.tmdb.org/p?apikey=test"] {
+        #expect(await images.remote(URL(string: invalid)!) == nil)
+    }
+    let url = URL(string: "https://image.tmdb.org/t/p/original/film.jpg")!
+    #expect(await images.remote(url)?.height == 480)
+    let offline = PosterImages(directory: root) { _ in
+        Issue.record("Should use the existing disk thumbnail")
+        throw Failure("Offline")
+    }
+    #expect(await offline.remote(url)?.height == 480)
+}
+
+@Test func oldProviderSearchParsesResultsWithoutSharingCredentials() async throws {
+    let trakt = TitleSearch(.trakt(clientID: "sample")) { request in
+        #expect(request.url?.host == "api.trakt.tv" && request.url?.path == "/search/movie")
+        #expect(request.value(forHTTPHeaderField: "trakt-api-key") == "sample")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        return Data(#"[{"movie":{"title":"Movie","ids":{"tmdb":450},"images":{"poster":["walter-r2.trakt.tv/images/poster.webp"]}}}]"#.utf8)
+    }
+    let movie = try #require(try await trakt.search("Movie", kind: .movie).first)
+    #expect(movie.posterURL?.scheme == "https" && movie.ids["tmdbid"] == "450")
+    let tvdb = TitleSearch(.tvdb(key: "test", pin: "1234")) { request in
+        #expect(request.url?.host == "api4.thetvdb.com")
+        #expect(request.value(forHTTPHeaderField: "trakt-api-key") == nil)
+        if request.url?.lastPathComponent == "login" {
+            let body = try JSONDecoder().decode([String:String].self, from: request.httpBody ?? Data())
+            #expect(body == ["apikey":"test", "pin":"1234"])
+            return Data(#"{"data":{"token":"abc"}}"#.utf8)
+        }
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer abc")
+        return Data(#"{"data":[{"name":"Show","year":"1998","tvdb_id":55,"image_url":"https://artworks.thetvdb.com/banners/show.jpg"}]}"#.utf8)
+    }
+    let show = try #require(try await tvdb.search("Show", kind: .tv).first)
+    #expect(show.year == 1998 && show.ids["tvdbid"] == "55" && show.posterURL != nil)
+}

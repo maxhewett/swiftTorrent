@@ -244,17 +244,10 @@ private struct GalleryTile: View, Equatable {
                     PlaybackButton(item: item, model: model, onArtwork: true).padding(9)
                 }
                 .overlay(alignment: .topLeading) {
-                    if transfer.bandwidthPriority > 0 || item.season != nil {
-                        HStack(spacing: 4) {
-                            if transfer.bandwidthPriority > 0 {
-                                Image(systemName: "bolt.fill").foregroundStyle(.yellow).help("Boosted")
-                            }
-                            if let episode = item.episodeLabel {
-                                Text(episode).font(.caption.bold()).lineLimit(1)
-                            }
-                        }
-                        .foregroundStyle(.white).padding(.horizontal, 8).frame(height: 28)
-                        .background(.black.opacity(0.6), in: Capsule()).padding(9).padding(.trailing, 34)
+                    if let episode = item.episodeLabel {
+                        Text(episode).font(.caption.bold()).lineLimit(1)
+                            .foregroundStyle(.white).padding(.horizontal, 8).frame(height: 28)
+                            .background(.black.opacity(0.6), in: Capsule()).padding(9).padding(.trailing, 34)
                     }
                 }
             }
@@ -306,16 +299,12 @@ struct TransferMenu: View {
                     model.showingFiles = true
                 }
             }
-            Button(item.transfer.bandwidthPriority > 0 ? "Normal Priority" : "Boost") {
-                model.command(.boost(item.transfer.bandwidthPriority <= 0), item: item)
-            }
-            Button("Show Download Folder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.transfer.downloadDir)) }
         }
-        if let request = PosterRequest(item), model.artwork.connections[request.service] != nil {
+        if let request = PosterRequest(item), request.posterURL != nil || model.artwork.connections[request.service] != nil {
             Button("Refresh Poster") {
                 Task {
                     if !(await model.artwork.refresh(request)) {
-                        model.message = "No poster found in " + request.service.rawValue + ". Check the connection and On Grab match."
+                        model.message = "Couldn’t load the poster. Check the connection or choose a different result in Edit Match."
                     }
                 }
             }

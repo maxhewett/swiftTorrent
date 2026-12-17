@@ -7,6 +7,7 @@ private struct WebAction: Decodable, Sendable {
     let action: String
     let id, value, category, server: String?
     let paused: Bool?
+    let index, priority: Int?
 }
 
 private struct WebTransfer: Encodable {
@@ -49,7 +50,10 @@ private struct WebTransfer: Encodable {
         eta = row.eta
         timeLeft = row.job?.timeleft
         error = row.error == 0 ? nil : (row.errorString.isEmpty ? row.state : row.errorString)
-        poster = PosterRequest(item).flatMap { stores.contains($0.service) ? row.id : nil }
+        poster = PosterRequest(item).flatMap { request in
+            guard stores.contains(request.service) || request.posterURL != nil else { return nil }
+            return item.grab?.source.hasPrefix("manual-") == true ? "\(row.id)~\(request.hashValue)" : row.id
+        }
     }
 }
 
@@ -98,10 +102,9 @@ extension ClientModel {
             return reply
         }
         if path.hasPrefix("api/poster/") {
-            let hash = String(path.dropFirst("api/poster/".count))
+            let hash = path.dropFirst("api/poster/".count).prefix { $0 != "~" }
             guard let item = items.first(where: { $0.id == hash }), let request = PosterRequest(item),
-                  let store = artwork.connections[request.service]?.store,
-                  let jpeg = await store.webPoster(request) else { return .init(status: "404 Not Found") }
+                  let jpeg = await artwork.webImage(request) else { return .init(status: "404 Not Found") }
             return .init(jpeg, type: "image/jpeg")
         }
         guard path == "api/action", let request = try? JSONDecoder().decode(WebAction.self, from: data) else {
@@ -109,6 +112,19 @@ extension ClientModel {
         }
         commandsInFlight += 1
         defer { commandsInFlight -= 1 }
+        if request.action == "files" || request.action == "filePriority" {
+            guard online, let api = engine?.rpc, let id = request.id,
+                  items.contains(where: { $0.id == id && $0.transfer.job == nil && $0.transfer.metadataPercentComplete >= 1 })
+            else { throw Failure("Wait for the torrent metadata and try again.") }
+            let files = try await api.files(id)
+            if request.action == "files" { return .init(try JSONEncoder().encode(files)) }
+            guard let index = request.index, files.indices.contains(index), files[index].wanted,
+                  let raw = request.priority, let level = FilePriority(rawValue: raw),
+                  !editingFiles.contains(id) else { throw Failure("Refresh the file list and try again.") }
+            try await api.perform(.priority([index], level), on: [id])
+            if showingFiles, selected == id { await loadFiles() }
+            return .init(Data("{}".utf8))
+        }
         try await applyWebAction(request)
         return .init(Data("{}".utf8))
     }
@@ -137,7 +153,7 @@ extension ClientModel {
                 case "pause": command = .pause(job)
                 case "resume": command = .resume(job)
                 case "remove": command = .remove(job)
-                case "boost": command = .priority(job, .high)
+                case "high": command = .priority(job, .high)
                 case "normal": command = .priority(job, .normal)
                 case "first": command = .first(job)
                 default: throw invalid
@@ -167,8 +183,6 @@ extension ClientModel {
                 guard !item.transfer.needsFileChoice else { throw Failure("Choose files on your Mac before resuming.") }
                 command = .start
             case "remove": command = .remove
-            case "boost": command = .boost(true)
-            case "normal": command = .boost(false)
             default: throw invalid
             }
             try await api.perform(command, on: [item.id])
