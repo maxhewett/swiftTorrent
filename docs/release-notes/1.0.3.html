@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release swiftTorrent 1.0.3 - Release Notes</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      padding: 32px 20px 48px;
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f4f6f8;
+      color: #0f1720;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 20px 60px rgba(15, 23, 32, 0.10);
+    }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { margin: 0 0 24px; color: #52606d; font-size: 14px; }
+    p { margin: 0 0 16px; }
+    a { color: #0a67a3; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b1015; color: #edf2f7; }
+      main {
+        background: rgba(15, 23, 32, 0.88);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      }
+      .meta { color: #9fb0c2; }
+      a { color: #73c3ff; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>swiftTorrent 1.0.3</h1>
+    <p class="meta">Sonarr and Radarr connections</p>
+    <p>Fixes a connection failure after upgrading from swiftTorrent 0.35. Sonarr and Radarr can once again request a Transmission session ID on the previous local port using your existing login. If your connection already works, there’s nothing to change.</p>
+    <p>To set up a connection, open Settings → Web UI → Download Client. Enter the Transmission port, username and password in Sonarr or Radarr, then choose Test. The Web UI access key is for browsers only.</p>
+    <p>Upgrading from 0.35? Connect your download drives and pause selective downloads first. Transmission rechecks existing data. Review file selections before resuming. Pure v2 magnets and prior upload totals cannot migrate.</p>
+  </main>
+</body>
+</html>
