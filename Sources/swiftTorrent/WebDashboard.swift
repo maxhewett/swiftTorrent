@@ -142,6 +142,7 @@ final class WebDashboard {
 
 struct WebSetup: View {
     let web: WebDashboard
+    let showDownloadClient: () -> Void
     @State private var options = [String]()
     @State private var copied = false
     @State private var resetting = false
@@ -153,6 +154,11 @@ struct WebSetup: View {
                 }
             }
             if let error = web.localError { Text(error).foregroundStyle(.orange) }
+            SettingsGroup("Sonarr & Radarr") {
+                SettingRow("Transmission login", "Use the download client port, username and password to connect these apps on this Mac.") {
+                    Button("Download Client", action: showDownloadClient)
+                }
+            }
             SettingsGroup("Home network") {
                 SettingRow("Share on", "Choose a trusted network address on this Mac.") {
                     Picker("Share on", selection: Binding(get: { web.address }, set: web.share)) {

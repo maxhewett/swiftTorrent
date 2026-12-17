@@ -23,6 +23,8 @@ The rule runs once per new torrent. Changing it leaves existing choices intact. 
 
 ## Web UI
 
+For Sonarr and Radarr, use the Transmission port, username and password in **Settings → Download Client**. [Troubleshoot a login failure after upgrading](docs/arr-integration.md#connect-the-download-client).
+
 On this Mac choose **Window → Open Web UI**. The app opens a signed-in browser tab. The dashboard listens only on this Mac by default, normally at `http://127.0.0.1:18181/`. If an earlier client uses that port, the dashboard uses 18182.
 
 To use a phone or another computer on your home network, keep swiftTorrent running on the Mac.

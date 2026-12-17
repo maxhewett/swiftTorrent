@@ -35,17 +35,27 @@ public final class GrabServer: Sendable {
             guard data.count <= limit else { reply(connection, "413 Payload Too Large"); return }
             if let split = data.range(of: Data("\r\n\r\n".utf8)) {
                 let lines = String(decoding: data[..<split.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
-                let rpc = legacy != nil && lines.first?.hasPrefix("POST /transmission/rpc HTTP/1.") == true
-                guard rpc || lines.first?.hasPrefix("POST /api/arr/grab HTTP/1.") == true else {
+                let parts = lines[0].split(separator: " ")
+                guard parts.count == 3, parts[2].hasPrefix("HTTP/1.") else { reply(connection, "400 Bad Request"); return }
+                let post = parts[0] == "POST"
+                let rpc = legacy != nil && (parts[1] == "/transmission/rpc" || parts[1] == "/transmission/rpc/")
+                // Sonarr and Radarr start with a bodyless GET for the session ID.
+                let probe = rpc && parts[0] == "GET"
+                guard probe || (post && (rpc || parts[1] == "/api/arr/grab")) else {
                     reply(connection, "404 Not Found"); return
                 }
                 let sizes = lines.filter { $0.lowercased().hasPrefix("content-length:") }
-                guard sizes.count == 1, let size = Int(sizes[0].dropFirst(15).trimmingCharacters(in: .whitespaces)),
-                      size > 0 && size <= limit else { reply(connection, "400 Bad Request"); return }
+                guard !lines.contains(where: { $0.lowercased().hasPrefix("transfer-encoding:") }),
+                      sizes.count <= 1,
+                      let size = Int(sizes.first.map { $0.dropFirst(15).trimmingCharacters(in: .whitespaces) } ?? "0"),
+                      probe ? size == 0 : (size > 0 && size <= limit) else {
+                    reply(connection, "400 Bad Request"); return
+                }
                 let body = data[split.upperBound...]
                 if body.count >= size {
                     if rpc, let legacy {
-                        let request = Data(body.prefix(size))
+                        guard body.count == size else { reply(connection, "400 Bad Request"); return }
+                        let request = probe ? nil : Data(body)
                         Task {
                             let response = await legacy.forward(lines, body: request)
                             connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })

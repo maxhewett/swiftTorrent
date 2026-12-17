@@ -151,7 +151,7 @@ struct Preferences: View {
                         case .appearance: appearance
                         case .clients: ClientSetup(model: model)
                         case .artwork: PosterSetup(artwork: model.artwork)
-                        case .web: WebSetup(web: model.web)
+                        case .web: WebSetup(web: model.web) { model.preferences = .clients }
                         case .sab: SABSetup(sab: model.sab)
                         }
                     }

@@ -121,6 +121,10 @@ private func payload(_ path: String, wanted: Bool = true, done: Int64 = 3) -> Pa
         let body = Data(#"{"method":"session-get"}"#.utf8)
         let unauthorized = await proxy.forward([headers[0]], body: body)
         #expect(String(decoding: unauthorized, as: UTF8.self).hasPrefix("HTTP/1.1 401"))
+        let badLogin = await proxy.forward([headers[0], "Authorization: Basic YTpj"], body: nil)
+        #expect(String(decoding: badLogin, as: UTF8.self).hasPrefix("HTTP/1.1 401"))
+        let browser = await proxy.forward(headers + ["Origin: https://example.org"], body: nil)
+        #expect(String(decoding: browser, as: UTF8.self).hasPrefix("HTTP/1.1 403"))
         let response = String(decoding: await proxy.forward(headers, body: body), as: UTF8.self)
         #expect(response.hasPrefix("HTTP/1.1 409"))
         let token = try #require(response.components(separatedBy: "\r\n").first { $0.hasPrefix("X-Transmission-Session-Id: ") })
@@ -137,10 +141,9 @@ private func payload(_ path: String, wanted: Bool = true, done: Int64 = 3) -> Pa
         defer { session.invalidateAndCancel() }
         let base = URL(string: "http://127.0.0.1:\(legacyPort)")!
         var request = URLRequest(url: base.appendingPathComponent("transmission/rpc"), timeoutInterval: 3)
-        request.httpMethod = "POST"
-        request.httpBody = body
+        request.httpMethod = "GET"
         request.setValue("Basic YTpi", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         var challenge: HTTPURLResponse?
         for _ in 0..<20 {
             do {
@@ -154,9 +157,18 @@ private func payload(_ path: String, wanted: Bool = true, done: Int64 = 3) -> Pa
         #expect(challenge?.statusCode == 409)
         let header = "X-Transmission-Session-Id"
         request.setValue(try #require(challenge?.value(forHTTPHeaderField: header)), forHTTPHeaderField: header)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let (sessionData, reply) = try await session.data(for: request)
         #expect((reply as? HTTPURLResponse)?.statusCode == 200)
         #expect(String(decoding: sessionData, as: UTF8.self).contains("rpc-version"))
+        let unauthenticated = URLRequest(url: base.appendingPathComponent("transmission/rpc"))
+        let (_, rejected) = try await session.data(for: unauthenticated)
+        #expect((rejected as? HTTPURLResponse)?.statusCode == 401)
+        #expect((rejected as? HTTPURLResponse)?.value(forHTTPHeaderField: header) == nil)
+        let (_, callbackProbe) = try await session.data(from: base.appendingPathComponent("api/arr/grab"))
+        #expect((callbackProbe as? HTTPURLResponse)?.statusCode == 404)
         request.url = base.appendingPathComponent("api/arr/grab")
         request.httpBody = Data("downloadId=\(other)&source=radarr&title=Movie".utf8)
         let (_, callback) = try await session.data(for: request)

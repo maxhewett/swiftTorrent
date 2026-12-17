@@ -163,9 +163,18 @@ def profile(app, root, seed):
         raise RuntimeError("Isolated grab listener did not start")
     child = int(subprocess.check_output(["pgrep", "-P", str(app.pid), "-x", "transmission-daemon"]))
     pids = [app.pid, child]
-    # Emulate *arr's legacy Transmission handshake as an independent client.
+    # Sonarr and Radarr request their own challenge before the first RPC POST.
+    legacy_headers = {"Authorization": headers["Authorization"], "Accept": "application/json"}
     legacy = http.client.HTTPConnection("127.0.0.1", 29091, timeout=4)
-    legacy.request("POST", "/transmission/rpc", json.dumps({"method": "session-get"}), headers)
+    legacy.request("GET", "/transmission/rpc", headers=legacy_headers)
+    challenge = legacy.getresponse()
+    assert challenge.status == 409 and challenge.getheader("X-Transmission-Session-Id")
+    legacy_headers["X-Transmission-Session-Id"] = challenge.getheader("X-Transmission-Session-Id")
+    legacy_headers["Content-Type"] = "application/json"
+    challenge.read()
+    legacy.close()
+    legacy = http.client.HTTPConnection("127.0.0.1", 29091, timeout=4)
+    legacy.request("POST", "/transmission/rpc", json.dumps({"method": "session-get"}), legacy_headers)
     reply = legacy.getresponse()
     assert reply.status == 200 and json.loads(reply.read())["result"] == "success"
     legacy.close()

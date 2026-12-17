@@ -19,7 +19,7 @@ public struct LegacyRPC: Sendable {
         session = URLSession(configuration: config)
     }
 
-    func forward(_ headers: [String], body: Data) async -> Data {
+    func forward(_ headers: [String], body: Data?) async -> Data {
         func field(_ key: String) -> String? {
             headers.first { $0.lowercased().hasPrefix(key.lowercased() + ":") }
                 .map { String($0.dropFirst(key.count + 1)).trimmingCharacters(in: .whitespaces) }
@@ -34,11 +34,16 @@ public struct LegacyRPC: Sendable {
         }
         let token = "X-Transmission-Session-Id"
         var request = URLRequest(url: upstream, timeoutInterval: 8)
-        request.httpMethod = "POST"
-        request.httpBody = body
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(auth, forHTTPHeaderField: "Authorization")
-        request.setValue(field(token), forHTTPHeaderField: token)
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(field(token), forHTTPHeaderField: token)
+        } else {
+            // Ask the running daemon for a fresh challenge. Never forward a query or a stale ID.
+            request.httpMethod = "GET"
+        }
         do {
             let (data, result) = try await session.data(for: request, delegate: RejectRedirects())
             guard let http = result as? HTTPURLResponse else { return response("502 Bad Gateway") }

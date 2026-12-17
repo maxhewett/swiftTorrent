@@ -10,7 +10,7 @@ struct ClientSetup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("On this Mac, add a Transmission download client in Sonarr or Radarr using these settings.")
+            Text("In Sonarr or Radarr on this Mac, choose Transmission under Download Clients. Use the login below, separate from the Web UI access key.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SettingsGroup("Transmission") {
                 field("Host", "127.0.0.1")
@@ -24,7 +24,7 @@ struct ClientSetup: View {
                 field("Password", model.engine?.password, secure: true)
             }
             if let port = model.legacyPort {
-                Text("Earlier clients can keep using 127.0.0.1 on port \(String(port)) with their previous credentials.")
+                Text("Already using port \(String(port))? Keep your previous login on that port, or switch both the port and login to the values above.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             SettingsGroup("On Grab") {
